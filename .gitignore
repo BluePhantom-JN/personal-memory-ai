@@ -1,0 +1,64 @@
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# Private Personal Data — NEVER commit recordings, transcripts, or curated memories
+data/raw/**
+!data/raw/**/.gitkeep
+data/intermediate/**
+!data/intermediate/**/.gitkeep
+data/curated/**
+!data/curated/**/.gitkeep
+data/evaluation/**
+!data/evaluation/**/.gitkeep
+*.mp3
+*.wav
+*.m4a
+*.opus
+*.flac
+*.ogg
+
+# Models & Checkpoints
+models/llm/**
+!models/llm/.gitkeep
+models/embeddings/**
+!models/embeddings/.gitkeep
+models/voice/**
+!models/voice/.gitkeep
+*.bin
+*.safetensors
+*.pt
+*.pth
+*.gguf
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node / Angular
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/
+
+# Docker local volumes / DB files
+docker/mongo_data/
+docker/qdrant_data/
+
+# Notebooks
+.ipynb_checkpoints/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
