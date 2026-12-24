@@ -1,0 +1,461 @@
+"""MongoDB 7 source-of-truth adapter and thread-safe in-memory store for tests."""
+
+from __future__ import annotations
+
+import copy
+from enum import Enum
+import threading
+from typing import Any, Mapping, Protocol, Sequence, runtime_checkable
+
+from pydantic import BaseModel
+from pymongo import ASCENDING, MongoClient, ReplaceOne
+
+from app.schemas.memory import MemoryType, normalize_memory_type
+
+
+def _serialize_record(record: BaseModel | Mapping[str, Any], key_field: str) -> dict[str, Any]:
+    """Convert a Pydantic model or mapping into a Mongo-safe dict."""
+    if isinstance(record, BaseModel):
+        doc = record.model_dump(mode="json")
+    else:
+        doc = copy.deepcopy(dict(record))
+        for k, v in list(doc.items()):
+            if isinstance(v, Enum):
+                doc[k] = v.value
+
+    doc.pop("_id", None)
+
+    if doc.get("memory_type") is not None:
+        doc["memory_type"] = normalize_memory_type(doc["memory_type"]).value
+
+    key_val = doc.get(key_field)
+    if not key_val or not isinstance(key_val, str):
+        raise ValueError(f"Record missing required string key '{key_field}'")
+    return doc
+
+
+@runtime_checkable
+class MongoStore(Protocol):
+    """Protocol implemented by both PyMongoStore and InMemoryMongoStore."""
+
+    def ensure_indexes(self) -> None: ...
+
+    def upsert_conversations(
+        self, records: Sequence[BaseModel | Mapping[str, Any]]
+    ) -> int: ...
+
+    def upsert_segments(
+        self, records: Sequence[BaseModel | Mapping[str, Any]]
+    ) -> int: ...
+
+    def upsert_memories(
+        self, records: Sequence[BaseModel | Mapping[str, Any]]
+    ) -> int: ...
+
+    def upsert_personality_observations(
+        self, records: Sequence[BaseModel | Mapping[str, Any]]
+    ) -> int: ...
+
+    def list_conversations(
+        self,
+        limit: int = 20,
+        offset: int = 0,
+        source_type: str | None = None,
+        language: str | None = None,
+        speaker: str | None = None,
+        verified: bool | None = None,
+    ) -> tuple[list[dict[str, Any]], int]: ...
+
+    def get_conversation(self, conversation_id: str) -> dict[str, Any] | None: ...
+
+    def get_segments_by_conversation(
+        self, conversation_id: str, verified_only: bool = False
+    ) -> list[dict[str, Any]]: ...
+
+    def get_segments_by_ids(
+        self, segment_ids: Sequence[str], verified_only: bool = False
+    ) -> list[dict[str, Any]]: ...
+
+    def list_memories(
+        self,
+        memory_type: str | MemoryType | None = None,
+        category: str | None = None,
+        exclude_generated: bool = True,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[dict[str, Any]]: ...
+
+    def count_documents(self) -> dict[str, int]: ...
+
+    def close(self) -> None: ...
+
+
+class PyMongoStore:
+    """Live MongoDB 7 adapter backed by pymongo."""
+
+    def __init__(
+        self,
+        uri: str,
+        db_name: str,
+        client: MongoClient | None = None,
+        server_selection_timeout_ms: int = 2000,
+    ) -> None:
+        self._owns_client = client is None
+        self.client: MongoClient = (
+            client
+            if client is not None
+            else MongoClient(uri, serverSelectionTimeoutMS=server_selection_timeout_ms)
+        )
+        self.db = self.client[db_name]
+        self.conversations = self.db["conversations"]
+        self.segments = self.db["segments"]
+        self.memories = self.db["memories"]
+        self.personality_observations = self.db["personality_observations"]
+
+    def ensure_indexes(self) -> None:
+        self.conversations.create_index([("conversation_id", ASCENDING)], unique=True)
+        self.conversations.create_index([("source_type", ASCENDING)])
+        self.conversations.create_index([("language", ASCENDING)])
+        self.conversations.create_index([("verified", ASCENDING)])
+        self.conversations.create_index([("speakers", ASCENDING)])
+
+        self.segments.create_index([("segment_id", ASCENDING)], unique=True)
+        self.segments.create_index(
+            [("conversation_id", ASCENDING), ("turn_index", ASCENDING)]
+        )
+        self.segments.create_index([("speaker", ASCENDING)])
+        self.segments.create_index([("verified", ASCENDING)])
+        self.segments.create_index([("language", ASCENDING)])
+
+        self.memories.create_index([("memory_id", ASCENDING)], unique=True)
+        self.memories.create_index([("memory_type", ASCENDING)])
+        self.memories.create_index([("category", ASCENDING)])
+        self.memories.create_index([("source_conversation", ASCENDING)])
+
+        self.personality_observations.create_index(
+            [("observation_id", ASCENDING)], unique=True
+        )
+        self.personality_observations.create_index([("category", ASCENDING)])
+
+    def _bulk_upsert(
+        self,
+        collection: Any,
+        records: Sequence[BaseModel | Mapping[str, Any]],
+        key_field: str,
+    ) -> int:
+        if not records:
+            return 0
+        docs = [_serialize_record(rec, key_field) for rec in records]
+        ops = [
+            ReplaceOne({key_field: doc[key_field]}, doc, upsert=True) for doc in docs
+        ]
+        collection.bulk_write(ops, ordered=False)
+        return len(docs)
+
+    def upsert_conversations(
+        self, records: Sequence[BaseModel | Mapping[str, Any]]
+    ) -> int:
+        return self._bulk_upsert(self.conversations, records, "conversation_id")
+
+    def upsert_segments(
+        self, records: Sequence[BaseModel | Mapping[str, Any]]
+    ) -> int:
+        return self._bulk_upsert(self.segments, records, "segment_id")
+
+    def upsert_memories(
+        self, records: Sequence[BaseModel | Mapping[str, Any]]
+    ) -> int:
+        return self._bulk_upsert(self.memories, records, "memory_id")
+
+    def upsert_personality_observations(
+        self, records: Sequence[BaseModel | Mapping[str, Any]]
+    ) -> int:
+        return self._bulk_upsert(
+            self.personality_observations, records, "observation_id"
+        )
+
+    def list_conversations(
+        self,
+        limit: int = 20,
+        offset: int = 0,
+        source_type: str | None = None,
+        language: str | None = None,
+        speaker: str | None = None,
+        verified: bool | None = None,
+    ) -> tuple[list[dict[str, Any]], int]:
+        query: dict[str, Any] = {}
+        if source_type is not None:
+            query["source_type"] = source_type
+        if language is not None:
+            query["language"] = language
+        if speaker is not None:
+            query["speakers"] = speaker
+        if verified is not None:
+            query["verified"] = verified
+
+        total = int(self.conversations.count_documents(query))
+        if limit <= 0:
+            return [], total
+
+        cursor = (
+            self.conversations.find(query, {"_id": 0})
+            .sort([("conversation_id", ASCENDING)])
+            .skip(max(0, offset))
+            .limit(limit)
+        )
+        return list(cursor), total
+
+    def get_conversation(self, conversation_id: str) -> dict[str, Any] | None:
+        return self.conversations.find_one(
+            {"conversation_id": conversation_id}, {"_id": 0}
+        )
+
+    def get_segments_by_conversation(
+        self, conversation_id: str, verified_only: bool = False
+    ) -> list[dict[str, Any]]:
+        query: dict[str, Any] = {"conversation_id": conversation_id}
+        if verified_only:
+            query["verified"] = True
+        cursor = self.segments.find(query, {"_id": 0}).sort(
+            [("turn_index", ASCENDING), ("segment_id", ASCENDING)]
+        )
+        return list(cursor)
+
+    def get_segments_by_ids(
+        self, segment_ids: Sequence[str], verified_only: bool = False
+    ) -> list[dict[str, Any]]:
+        if not segment_ids:
+            return []
+        unique_ids = list(dict.fromkeys(segment_ids))
+        query: dict[str, Any] = {"segment_id": {"$in": unique_ids}}
+        if verified_only:
+            query["verified"] = True
+        by_id = {
+            doc["segment_id"]: doc
+            for doc in self.segments.find(query, {"_id": 0})
+        }
+        return [by_id[sid] for sid in segment_ids if sid in by_id]
+
+    def list_memories(
+        self,
+        memory_type: str | MemoryType | None = None,
+        category: str | None = None,
+        exclude_generated: bool = True,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[dict[str, Any]]:
+        if limit <= 0:
+            return []
+        query: dict[str, Any] = {}
+        if category is not None:
+            query["category"] = category
+
+        if memory_type is not None:
+            normalized = normalize_memory_type(memory_type).value
+            if exclude_generated and normalized == MemoryType.GENERATED.value:
+                return []
+            query["memory_type"] = normalized
+        elif exclude_generated:
+            query["memory_type"] = {"$ne": MemoryType.GENERATED.value}
+
+        cursor = (
+            self.memories.find(query, {"_id": 0})
+            .sort([("memory_id", ASCENDING)])
+            .skip(max(0, offset))
+            .limit(limit)
+        )
+        return list(cursor)
+
+    def count_documents(self) -> dict[str, int]:
+        return {
+            "conversations": int(self.conversations.count_documents({})),
+            "segments": int(self.segments.count_documents({})),
+            "memories": int(self.memories.count_documents({})),
+            "personality_observations": int(
+                self.personality_observations.count_documents({})
+            ),
+        }
+
+    def close(self) -> None:
+        if self._owns_client:
+            self.client.close()
+
+
+class InMemoryMongoStore:
+    """Thread-safe in-memory MongoStore for unit tests and offline evaluation."""
+
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self._conversations: dict[str, dict[str, Any]] = {}
+        self._segments: dict[str, dict[str, Any]] = {}
+        self._memories: dict[str, dict[str, Any]] = {}
+        self._personality_observations: dict[str, dict[str, Any]] = {}
+
+    def ensure_indexes(self) -> None:
+        return None
+
+    def _upsert_into(
+        self,
+        store: dict[str, dict[str, Any]],
+        records: Sequence[BaseModel | Mapping[str, Any]],
+        key_field: str,
+    ) -> int:
+        if not records:
+            return 0
+        docs = [_serialize_record(rec, key_field) for rec in records]
+        with self._lock:
+            for doc in docs:
+                store[doc[key_field]] = copy.deepcopy(doc)
+        return len(docs)
+
+    def upsert_conversations(
+        self, records: Sequence[BaseModel | Mapping[str, Any]]
+    ) -> int:
+        return self._upsert_into(self._conversations, records, "conversation_id")
+
+    def upsert_segments(
+        self, records: Sequence[BaseModel | Mapping[str, Any]]
+    ) -> int:
+        return self._upsert_into(self._segments, records, "segment_id")
+
+    def upsert_memories(
+        self, records: Sequence[BaseModel | Mapping[str, Any]]
+    ) -> int:
+        return self._upsert_into(self._memories, records, "memory_id")
+
+    def upsert_personality_observations(
+        self, records: Sequence[BaseModel | Mapping[str, Any]]
+    ) -> int:
+        return self._upsert_into(
+            self._personality_observations, records, "observation_id"
+        )
+
+    def list_conversations(
+        self,
+        limit: int = 20,
+        offset: int = 0,
+        source_type: str | None = None,
+        language: str | None = None,
+        speaker: str | None = None,
+        verified: bool | None = None,
+    ) -> tuple[list[dict[str, Any]], int]:
+        with self._lock:
+            matched: list[dict[str, Any]] = []
+            for doc in self._conversations.values():
+                if source_type is not None and doc.get("source_type") != source_type:
+                    continue
+                if language is not None and doc.get("language") != language:
+                    continue
+                if speaker is not None and speaker not in (doc.get("speakers") or []):
+                    continue
+                if verified is not None and doc.get("verified") is not verified:
+                    continue
+                matched.append(copy.deepcopy(doc))
+
+        matched.sort(key=lambda d: d["conversation_id"])
+        total = len(matched)
+        if limit <= 0:
+            return [], total
+        start = max(0, offset)
+        return matched[start : start + limit], total
+
+    def get_conversation(self, conversation_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            doc = self._conversations.get(conversation_id)
+            return copy.deepcopy(doc) if doc is not None else None
+
+    def get_segments_by_conversation(
+        self, conversation_id: str, verified_only: bool = False
+    ) -> list[dict[str, Any]]:
+        with self._lock:
+            matched = [
+                copy.deepcopy(doc)
+                for doc in self._segments.values()
+                if doc.get("conversation_id") == conversation_id
+                and (not verified_only or doc.get("verified") is True)
+            ]
+        matched.sort(
+            key=lambda d: (
+                d.get("turn_index") is not None,
+                d.get("turn_index") if d.get("turn_index") is not None else -1,
+                d.get("segment_id", ""),
+            )
+        )
+        return matched
+
+    def get_segments_by_ids(
+        self, segment_ids: Sequence[str], verified_only: bool = False
+    ) -> list[dict[str, Any]]:
+        if not segment_ids:
+            return []
+        with self._lock:
+            results: list[dict[str, Any]] = []
+            for sid in segment_ids:
+                doc = self._segments.get(sid)
+                if doc is None:
+                    continue
+                if verified_only and doc.get("verified") is not True:
+                    continue
+                results.append(copy.deepcopy(doc))
+            return results
+
+    def list_memories(
+        self,
+        memory_type: str | MemoryType | None = None,
+        category: str | None = None,
+        exclude_generated: bool = True,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[dict[str, Any]]:
+        if limit <= 0:
+            return []
+
+        target_type: str | None = None
+        if memory_type is not None:
+            target_type = normalize_memory_type(memory_type).value
+            if exclude_generated and target_type == MemoryType.GENERATED.value:
+                return []
+
+        with self._lock:
+            matched: list[dict[str, Any]] = []
+            for doc in self._memories.values():
+                if category is not None and doc.get("category") != category:
+                    continue
+                doc_type = doc.get("memory_type")
+                if target_type is not None:
+                    if doc_type != target_type:
+                        continue
+                elif exclude_generated and doc_type == MemoryType.GENERATED.value:
+                    continue
+                matched.append(copy.deepcopy(doc))
+
+        matched.sort(key=lambda d: d["memory_id"])
+        start = max(0, offset)
+        return matched[start : start + limit]
+
+    def count_documents(self) -> dict[str, int]:
+        with self._lock:
+            return {
+                "conversations": len(self._conversations),
+                "segments": len(self._segments),
+                "memories": len(self._memories),
+                "personality_observations": len(self._personality_observations),
+            }
+
+    def close(self) -> None:
+        return None
+
+
+def create_mongo_store(
+    uri: str,
+    db_name: str,
+    server_selection_timeout_ms: int = 2000,
+) -> MongoStore:
+    """Create either InMemoryMongoStore ('memory://') or live PyMongoStore."""
+    if uri == "memory://":
+        return InMemoryMongoStore()
+    return PyMongoStore(
+        uri=uri,
+        db_name=db_name,
+        server_selection_timeout_ms=server_selection_timeout_ms,
+    )

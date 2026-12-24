@@ -29,8 +29,26 @@ class Settings(BaseSettings):
     # Local databases
     mongodb_uri: str = "mongodb://127.0.0.1:27017"
     mongodb_db_name: str = "mother_ai"
+    mongodb_server_selection_timeout_ms: int = 2000
     qdrant_url: str = "http://127.0.0.1:6333"
     qdrant_collection: str = "mother_ai_memories"
+    qdrant_timeout_seconds: float = 5.0
+    qdrant_dense_vector_name: str = "dense"
+    qdrant_sparse_vector_name: str = "sparse"
+
+    # Embeddings & hybrid retrieval (Phase 2)
+    embedding_model: str = "BAAI/bge-m3"
+    embedding_backend: str = "auto"  # "auto" | "bge_m3" | "local_fallback"
+    embedding_dense_dim: int = 1024
+    embedding_use_fp16: bool = False
+    chunk_min_turns: int = 3
+    chunk_max_turns: int = 8
+    chunk_overlap_turns: int = 2
+    retrieval_default_top_k: int = 5
+    retrieval_rrf_prefetch_limit: int = 20
+    retrieval_min_dense_score: float = 0.25
+    retrieval_min_sparse_score: float = 0.15
+    retrieval_min_hybrid_score: float = 0.0
 
     # Ingestion defaults (2-speaker calls: mother + son)
     default_num_speakers: int = 2

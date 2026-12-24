@@ -13,8 +13,8 @@ Private, local-first, multilingual (Tamil / English / Tamil-English mixed) perso
 | :--- | :--- | :--- | :--- |
 | **Phase 0** | Repo scaffold, Docker (MongoDB + Qdrant), FastAPI starter | [phase-0-setup.md](docs/phase-0-setup.md) | Complete |
 | **Phase 1** | Inventory, FFmpeg normalization, WhatsApp parser, Colab dual-ASR notebook | [phase-1-dataset-audio.md](docs/phase-1-dataset-audio.md) | Complete |
-| **Phase 2** | MongoDB + Qdrant Hybrid RAG memory engine (`BGE-M3`) | [phase-2-memory-rag.md](docs/phase-2-memory-rag.md) | Next |
-| **Phase 3** | LLM, `personality.yaml`, prompt builder, response validator | [phase-3-llm-personality.md](docs/phase-3-llm-personality.md) | Planned |
+| **Phase 2** | MongoDB + Qdrant Hybrid RAG memory engine (`BGE-M3`) | [phase-2-memory-rag.md](docs/phase-2-memory-rag.md) | Complete |
+| **Phase 3** | LLM, `personality.yaml`, prompt builder, response validator | [phase-3-llm-personality.md](docs/phase-3-llm-personality.md) | Next |
 | **Phase 4** | Voice ASR/TTS (`IndicF5` / `Indic-Speak`) & `/chat/voice` | [phase-4-voice.md](docs/phase-4-voice.md) | Planned |
 | **Phase 5** | Angular UI (Conversation, Memory Archive, Recording Library, Eval) | [phase-5-angular-ui.md](docs/phase-5-angular-ui.md) | Planned |
 | **Phase 6** | Controlled Experiments 1–3 & optional Colab QLoRA fine-tuning | [phase-6-finetuning-eval.md](docs/phase-6-finetuning-eval.md) | Planned |
@@ -129,6 +129,71 @@ Open `http://127.0.0.1:8010` to play exact segment clips, create/assign custom s
 ```powershell
 $env:PYTHONPATH="backend"
 pytest backend/tests/test_ingestion.py backend/tests/test_audio_validator.py -v
+```
+
+---
+
+## Phase 2 — Hybrid RAG Memory Engine
+
+Full architecture & specification: [docs/phase-2-memory-rag.md](docs/phase-2-memory-rag.md)
+
+### 1. Start MongoDB & Qdrant (Local Only)
+Ensure Docker Desktop is running, then start local `127.0.0.1` services:
+```powershell
+docker compose -f docker/docker-compose.yml up -d
+```
+
+### 2. Load Curated JSONL Datasets into MongoDB + Qdrant
+Reads any present files under `data/curated/` (`conversations.jsonl`, `whatsapp_conversations.jsonl`, `speaker_segments.jsonl`, `whatsapp_segments.jsonl`, `memories.jsonl`, `personality_observations.jsonl`), skips missing optional files cleanly, creates 3–8 turn overlapping chunks, excludes `generated` records from factual Qdrant indexing, and prints JSON counts only:
+```powershell
+$env:PYTHONPATH="backend"
+.\.venv\Scripts\python.exe -m app.memory.loader --curated-dir data/curated
+```
+Optional flags:
+- `--in-memory`: run with in-memory stores for dry-run validation
+- `--embedding-backend bge_m3|local_fallback|auto`: select `BAAI/bge-m3` or CPU fallback
+- `--recreate-collection`: drop and rebuild the Qdrant hybrid collection
+
+### 3. Start FastAPI & Query Phase 2 Endpoints
+Start the backend bound to `127.0.0.1:8000`:
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --reload --host 127.0.0.1 --port 8000
+```
+
+Query conversations and hybrid memory search from PowerShell:
+```powershell
+# List stored conversations (supports limit, offset, source_type, language, speaker, verified)
+Invoke-RestMethod -Uri "http://127.0.0.1:8000/api/v1/conversations?limit=20&offset=0"
+
+# Fetch a single conversation with ordered turns
+Invoke-RestMethod -Uri "http://127.0.0.1:8000/api/v1/conversations/<conversation_id>"
+
+# Hybrid RRF search across Tamil / English / mixed memories with citations & turns
+Invoke-RestMethod -Uri "http://127.0.0.1:8000/api/v1/memories/search?q=clinic+checkup&mode=hybrid&top_k=5"
+```
+**Verification check:**
+- `GET /api/v1/conversations` returns `{ items, total, limit, offset }`.
+- `GET /api/v1/memories/search` returns `{ query, normalized_query, detected_language, mode, total, results }` where every result includes `citation` (`conversation_id`, `segment_id`, timestamps) and hydrated MongoDB `turns`. Passing `memory_type=generated` returns HTTP `400`; whitespace-only `q` returns HTTP `422`; offline DBs return HTTP `503`.
+
+### 4. Run Retrieval Evaluation Benchmark
+Generate the 60-question synthetic multilingual benchmark (`ta`, `en`, `ta-en`, `unanswerable`) and measure `Recall@5`, `MRR`, and abstention rate across `hybrid`, `dense`, and `keyword` modes:
+```powershell
+$env:PYTHONPATH="backend"
+.\.venv\Scripts\python.exe -m app.memory.evaluate --synthetic --generate-dataset data/evaluation/retrieval_test.jsonl --report-out data/evaluation/retrieval_baseline_report.json
+```
+To evaluate against your own local curated dataset in-memory or against live services:
+```powershell
+$env:PYTHONPATH="backend"
+.\.venv\Scripts\python.exe -m app.memory.evaluate --dataset data/evaluation/retrieval_test.jsonl --curated-dir data/curated --in-memory --report-out data/evaluation/curated_eval_report.json
+```
+**Expected outputs (gitignored):**
+- `data/evaluation/retrieval_test.jsonl` (60 questions)
+- `data/evaluation/retrieval_baseline_report.json` (confirming `hybrid` achieves higher `Recall@5` and `MRR` than both `dense` and `keyword`)
+
+### 5. Run Phase 2 Tests
+```powershell
+$env:PYTHONPATH="backend"
+.\.venv\Scripts\python.exe -m pytest backend/tests -v
 ```
 
 ---

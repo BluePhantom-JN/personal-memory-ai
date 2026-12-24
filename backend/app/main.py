@@ -2,7 +2,7 @@
 
 from fastapi import FastAPI
 
-from app.api.v1 import health
+from app.api.v1 import conversations, health, memories
 from app.core.config import get_settings
 from app.core.logging import setup_logging
 
@@ -16,6 +16,8 @@ app = FastAPI(
 )
 
 app.include_router(health.router, prefix=settings.api_v1_prefix)
+app.include_router(conversations.router, prefix=settings.api_v1_prefix)
+app.include_router(memories.router, prefix=settings.api_v1_prefix)
 
 
 @app.get("/")
