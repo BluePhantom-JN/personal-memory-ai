@@ -1,7 +1,8 @@
 # Phase 1 — Dataset Engineering & Audio Pipeline
 
 **Timeline:** Weeks 1–2  
-**Goal:** Produce a verified, speaker-labelled Tamil/English dataset v1 starting from a **30–60 minute pilot** before processing all 10+ hours.
+**Goal:** Produce a verified, speaker-labelled Tamil/English dataset v1 starting from a **30–60 minute pilot** before processing all 10+ hours.  
+**Supported GPU Runtimes:** **Google Colab** and **Kaggle** (dedicated notebooks, both running `faster-whisper` + AI4Bharat `IndicConformer`).
 
 ---
 
@@ -11,51 +12,181 @@
 flowchart LR
     RAW[".mp3 calls<br/>(data/raw/audio/calls/)"] --> INV["inventory.py<br/>(Hash, duration, bitrate,<br/>clipping/noise check)"]
     INV --> NORM["audio_processor.py<br/>(FFmpeg: 16 kHz mono<br/>16-bit PCM WAV)"]
-    NORM -->|"30-60 min pilot<br/>(Private Drive)"| DIAR["Colab: pyannote.audio<br/>(num_speakers=2)"]
+    NORM -->|"30-60 min pilot<br/>(Private Drive / Kaggle Dataset)"| DIAR["Colab or Kaggle GPU:<br/>pyannote.audio<br/>(num_speakers=2)"]
     DIAR --> SPLIT["Speech Segments"]
-    SPLIT --> W["faster-whisper<br/>(Multilingual)"]
-    SPLIT --> I["AI4Bharat Indic ASR<br/>(Tamil-focused)"]
-    W --> CMP["Transcript Comparison<br/>& WER Check"]
+    SPLIT --> W["faster-whisper<br/>(Python 3.11 /tmp/asrenv)"]
+    SPLIT --> I["AI4Bharat IndicConformer<br/>(Python 3.10 /tmp/nemoenv)"]
+    W --> CMP["pilot_asr_comparison.jsonl"]
     I --> CMP
-    CMP --> REV["Manual Verification<br/>& Speaker Mapping"]
+    CMP --> VAL["Local Audio Validator Subproject<br/>(tools/audio_validator)<br/>Play audio + Name speakers + Verify"]
     TXT["WhatsApp .txt<br/>(data/raw/text/whatsapp/)"] --> PARSE["text_processor.py"]
-    REV --> CUR["data/curated/*.jsonl"]
+    VAL --> CUR["data/curated/*.jsonl"]
     PARSE --> CUR
 ```
 
-## How It Works
+## Colab vs. Kaggle Comparison
 
-### 1. Local CPU Preparation
-- **Read-only inventory:** Scans `data/raw/audio/` and `data/raw/text/`, records SHA-256 hash, file size, sample rate, codec, duration, and basic clipping/silence flags. Originals are never modified.
-- **FFmpeg normalization:** Converts every `.mp3` to:
-  ```bash
-  ffmpeg -i input.mp3 -ac 1 -ar 16000 -c:a pcm_s16le output.wav
-  ```
-  Saves output under `data/intermediate/normalized_audio/`. Avoid aggressive noise reduction so voice characteristics remain intact.
-- **WhatsApp `.txt` parser:** Extracts timestamp, sender, message text, detects language (`ta` / `en` / `ta-en`), maps sender names to `mother` / `son`, and outputs standard conversation JSONL.
+| Feature | Google Colab | Kaggle |
+| :--- | :--- | :--- |
+| **Dedicated Notebook** | [01_pilot_diarization_dual_asr_colab.ipynb](../notebooks/01_pilot_diarization_dual_asr_colab.ipynb) | [01_pilot_diarization_dual_asr_kaggle.ipynb](../notebooks/01_pilot_diarization_dual_asr_kaggle.ipynb) |
+| **Models Included** | `pyannote/speaker-diarization-3.1` + `faster-whisper` + AI4Bharat `IndicConformer` | `pyannote/speaker-diarization-3.1` + `faster-whisper` + AI4Bharat `IndicConformer` |
+| **GPU Setting** | `Runtime → Change runtime type → T4 / L4 / A100` | `Settings → Accelerator → GPU T4 x2` |
+| **Internet** | On by default | `Settings → Internet → On` (required) |
+| **Pilot WAV Input** | Private Google Drive: `MyDrive/mother_ai/pilot_audio/` | Private Kaggle Dataset attached via **Add Input** (`/kaggle/input/...`) |
+| **Secret Name** | Colab Secrets (key icon): `HF_TOKEN` | Add-ons → Secrets (attached): `HF_TOKEN` |
+| **Output Location** | `MyDrive/mother_ai/pilot_outputs/` | `/kaggle/working/pilot_outputs/` (Save Version or download) |
+| **Python 3.13 Fix** | Isolated `uv` venvs (`/tmp/asrenv` Py3.11 + `/tmp/nemoenv` Py3.10) | Isolated `uv` venvs (`/tmp/asrenv` Py3.11 + `/tmp/nemoenv` Py3.10) |
 
-### 2. Google Colab GPU Pipeline (`01_pilot_diarization_and_dual_asr.ipynb`)
-- Runs `pyannote.audio` with `num_speakers=2` on the 30–60 min pilot WAVs.
-- Segments speech by speaker turn and timestamps.
-- Runs **two ASR models** on the exact same segments:
-  1. `faster-whisper` (multilingual baseline, handles Tamil-English code-switching)
-  2. AI4Bharat `IndicConformer` / `Indic-Transcribe` (Tamil accuracy benchmark)
-- Exports side-by-side comparison JSONL (`whisper_text` vs. `indic_text`) back to local.
+> **Why two isolated `uv` environments inside each notebook?** Both Colab and Kaggle default to Python 3.13. `pyannote.audio 3.3.2` + `faster-whisper 1.1.1` require `torch==2.5.1` (Python 3.11), while AI4Bharat's NeMo fork requires `torch==2.2.2` (Python 3.10). Keeping them separate prevents dependency conflicts and avoids kernel restarts.
 
-### 3. Manual Verification & Speaker Mapping
-- Map `SPEAKER_00` / `SPEAKER_01` per recording:
-  ```json
-  { "speaker_mapping": { "SPEAKER_00": "mother", "SPEAKER_01": "son" } }
-  ```
-- Correct pilot transcripts while always keeping `text_original` untouched (Tamil stays Tamil; English stays English).
-- Choose the winning ASR model based on Tamil-English WER/CER.
+---
 
-### 4. Full-Batch Processing & Curated Datasets
-Run winning ASR on remaining 9+ hours in Colab (`02_batch_transcription.ipynb`) and produce four separate JSONL files under `data/curated/`:
-- `conversations.jsonl` — verified mother-son conversation pairs
+## Step-by-Step Processing Guide
+
+### Step 0 — Stage Raw Data (Read-Only)
+Copy original files without modifying them:
+- `.mp3` call recordings → `data/raw/audio/calls/`
+- WhatsApp `.txt` exports → `data/raw/text/whatsapp/`
+
+> **Privacy Rule:** Keep `data/raw/` strictly read-only. Never commit anything under `data/`, `.env`, or model weights. Keep Google Drive folders and Kaggle datasets/notebooks **Private**.
+
+---
+
+### Step 1 — Inventory & Normalize `.mp3` Audio (Local CPU)
+Convert every `.mp3` into `16 kHz`, mono, `16-bit PCM WAV` (required by `pyannote.audio`, `faster-whisper`, and `IndicConformer`). Aggressive noise reduction is intentionally skipped so voice characteristics remain intact.
+
+**Script:** [audio_processor.py](../backend/app/ingestion/audio_processor.py)
+
+FFmpeg command run per file:
+```bash
+ffmpeg -n -i input.mp3 -ac 1 -ar 16000 -c:a pcm_s16le output.wav
+```
+
+**Run in PowerShell:**
+```powershell
+$env:PYTHONPATH="backend"
+
+# 1a. Optional: read-only inventory (SHA-256 hash, duration, codec, duplicate detection)
+python -m app.ingestion.inventory
+
+# 1b. Normalize all audio + stage a clean ~45-minute pilot subset
+python -m app.ingestion.audio_processor --pilot-minutes 45
+```
+
+**Outputs:**
+| Path | Purpose |
+| :--- | :--- |
+| `data/intermediate/inventory.json` | Full per-file inventory with hashes and metadata |
+| `data/intermediate/inventory_summary.json` | Aggregate file counts and durations |
+| `data/intermediate/normalized_audio/*.wav` | All normalized 16 kHz mono 16-bit PCM WAVs |
+| `data/intermediate/normalization_report.json` | `normalized` / `skipped` / `error` status per file |
+| `data/intermediate/audio_quality.json` | Duration, `peak_dbfs`, `rms_dbfs`, `clipping_ratio`, flags (`very_quiet`, `high_clipping`) |
+| `data/intermediate/pilot_audio/` | Cleanest unflagged pilot WAVs (~45 min) |
+| `data/intermediate/pilot_audio/pilot_manifest.json` | List of selected pilot files and durations |
+
+---
+
+### Step 2 — Run 2-Speaker Diarization + Dual ASR (Colab OR Kaggle GPU)
+
+First, accept the terms for all three gated models on Hugging Face:
+1. `pyannote/speaker-diarization-3.1`
+2. `pyannote/segmentation-3.0`
+3. `ai4bharat/indicconformer_stt_ta_hybrid_ctc_rnnt_large`
+
+#### Option A: Google Colab
+1. Upload `data/intermediate/pilot_audio/*.wav` to `MyDrive/mother_ai/pilot_audio/`.
+2. Open [01_pilot_diarization_dual_asr_colab.ipynb](../notebooks/01_pilot_diarization_dual_asr_colab.ipynb) in Colab.
+3. Select a GPU runtime (`T4` / `L4` / `A100`).
+4. Add `HF_TOKEN` in **Colab Secrets** (key icon).
+5. Run all cells. Download `pilot_asr_comparison.jsonl` and `run_metrics.jsonl` from `MyDrive/mother_ai/pilot_outputs/`.
+
+#### Option B: Kaggle
+1. Create a **Private** Kaggle Dataset and upload `data/intermediate/pilot_audio/*.wav`.
+2. Open [01_pilot_diarization_dual_asr_kaggle.ipynb](../notebooks/01_pilot_diarization_dual_asr_kaggle.ipynb) in Kaggle (keep the notebook **Private**).
+3. Under **Settings**: set Accelerator to `GPU T4 x2` and Internet to **On**.
+4. Under **Add Input**: attach your private WAV dataset.
+5. Under **Add-ons → Secrets**: create and attach `HF_TOKEN`.
+6. Run all cells (or **Save Version → Save & Run All**). Download `pilot_asr_comparison.jsonl` and `run_metrics.jsonl` from `/kaggle/working/pilot_outputs/`.
+
+**What each notebook produces (`pilot_asr_comparison.jsonl`):**
+```json
+{
+  "conversation_id": "conv_0001",
+  "segment_id": "conv_0001_seg_0001",
+  "source_file": "call_01.wav",
+  "speaker_raw": "SPEAKER_00",
+  "speaker": "",
+  "start": 1.25,
+  "end": 5.80,
+  "detected_language": "ta",
+  "whisper_text": "...",
+  "indic_text": "...",
+  "text_original": "",
+  "verified": false
+}
+```
+
+---
+
+### Step 3 — Manual Verification & Speaker Naming (Local Audio Validator)
+
+Place the downloaded `pilot_asr_comparison.jsonl` into `data/intermediate/pilot_outputs/` and launch the local **Audio Validator** subproject ([tools/audio_validator/](../tools/audio_validator/README.md)):
+
+```powershell
+# From the repository root
+python tools/audio_validator/app.py
+```
+Open `http://127.0.0.1:8010` in your browser.
+
+**What you can do in the Audio Validator:**
+1. **Play exact audio segments** — click Play on any turn to listen to just `[start, end]` from the matching WAV in `data/intermediate/pilot_audio/` or `normalized_audio/` (auto-switches speed `0.75x / 1x / 1.25x / 1.5x`).
+2. **Create & assign speaker names** — add custom speaker names (starts with presets `mother`, `son`) and map `SPEAKER_00` / `SPEAKER_01` per recording (`source_file`). Applying a mapping updates all un-overridden turns for that recording, and you can still override any individual turn.
+3. **Compare Whisper vs. AI4Bharat IndicConformer** — see `whisper_text` and `indic_text` side by side with one-click **Use Whisper** / **Use Indic** buttons to populate `text_original`.
+4. **Verify & keep `text_original` clean** — Tamil stays in Tamil; English stays in English. Mark verified rows (`verified: true`).
+5. **Save back to disk** — saves:
+   - Updated JSONL (e.g., `data/intermediate/pilot_outputs/pilot_asr_verified.jsonl` or overwrite in place)
+   - Per-file speaker mappings (`speaker_mappings.json`)
+   - Saved speaker roster (`speakers.json`)
+
+**Score both ASR models (WER / CER):**
+After verifying 50–100 turns, re-upload the verified JSONL to Colab/Kaggle and run the final cell (**Cell 5** in the dedicated notebooks) to compute `jiwer` WER and CER for both **Whisper** and **IndicConformer**. Choose the winning model for the full batch.
+
+---
+
+### Step 4 — Full-Batch Processing (Text + Audio)
+
+#### 4a. WhatsApp `.txt` Exports (Local CPU)
+**Script:** [text_processor.py](../backend/app/ingestion/text_processor.py)
+```powershell
+$env:PYTHONPATH="backend"
+python -m app.ingestion.text_processor --mother-name "Amma" --son-name "Aravind"
+```
+Supports Android and iOS formats, multiline messages, system-noise filtering, script language detection (`ta` / `en` / `ta-en`), and speaker mapping.
+
+**Outputs:**
+- `data/curated/whatsapp_conversations.jsonl`
+- `data/curated/whatsapp_segments.jsonl`
+
+#### 4b. Full-Batch Audio (Remaining 9+ Hours on Colab or Kaggle)
+1. Upload the remaining files from `data/intermediate/normalized_audio/*.wav` to your private Google Drive folder or Kaggle Dataset.
+2. Run the winning ASR model from Step 3 (with `pyannote/speaker-diarization-3.1`, `num_speakers=2`) across the full batch (`02_batch_transcription.ipynb` planned).
+3. Download results locally under `data/intermediate/transcripts/` and run `tools/audio_validator/app.py` to prioritize verifying key memories and clean non-overlapping `mother`-only clips.
+
+#### 4c. Curated Datasets (`data/curated/*.jsonl`)
+- `conversations.jsonl` — verified mother–son conversation pairs
 - `speaker_segments.jsonl` — timestamped speaker turns
 - `memories.jsonl` — categorized real experiences (`career`, `family`, `advice`, etc.)
-- `voice_dataset.jsonl` — clean, non-overlapping mother-only clips (measure actual usable minutes)
+- `voice_dataset.jsonl` — clean, non-overlapping `mother`-only clips (measure actual usable minutes)
+
+#### 4d. Validate Curated Datasets (Local CPU)
+**Script:** [dataset_validator.py](../backend/app/ingestion/dataset_validator.py)
+```powershell
+$env:PYTHONPATH="backend"
+python -m app.ingestion.dataset_validator
+```
+Checks required fields, timestamp order (`end > start`), language tags, `memory_type` values, verified ratios, and total clean mother-only voice minutes.
+
+---
 
 ## Audio Preparation Timeline (10+ Hours)
 
@@ -63,9 +194,9 @@ Run winning ASR on remaining 9+ hours in Colab (`02_batch_transcription.ipynb`) 
 | :--- | :--- | :--- |
 | Inventory & backup | All `.mp3` + `.txt` | 0.5–1 day |
 | FFmpeg normalization & quality scan | All 10+ hrs (automated) | 0.5 day |
-| Pilot diarization (Colab) | 30–60 min sample | 0.5–1 day |
-| Pilot dual-ASR & manual review | Compare, map speakers, verify | 2–3 days |
-| Full batch ASR + diarization (Colab) | Remaining 9+ hrs | 1–2 days compute |
+| Pilot diarization + dual ASR (Colab/Kaggle) | 30–60 min sample | 0.5–1 day |
+| Pilot manual review (Audio Validator) | Compare, map speakers, verify | 2–3 days |
+| Full batch ASR + diarization (Colab/Kaggle) | Remaining 9+ hrs | 1–2 days compute |
 | Prioritized transcript verification | Key memories + clean voice clips | 5–10 days (part-time) |
 | Voice subset filtering | Non-overlapping mother-only clips | 1–2 days |
 
@@ -74,5 +205,7 @@ Run winning ASR on remaining 9+ hours in Colab (`02_batch_transcription.ipynb`) 
 - `backend/app/ingestion/audio_processor.py`
 - `backend/app/ingestion/text_processor.py`
 - `backend/app/ingestion/dataset_validator.py`
-- `notebooks/01_pilot_diarization_and_dual_asr.ipynb`
+- `notebooks/01_pilot_diarization_dual_asr_colab.ipynb`
+- `notebooks/01_pilot_diarization_dual_asr_kaggle.ipynb`
+- `tools/audio_validator/` (local audio playback, speaker naming & transcript verification app)
 - Verified 30–60 min gold pilot + draft full dataset + actual usable voice-minutes report.

@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mother AI — Audio Validator</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-2: #162032;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans Tamil", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(15, 23, 42, 0.96);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
+      backdrop-filter: blur(8px);
+    }
+    .brand { font-weight: 700; font-size: 1.05rem; display: flex; align-items: center; gap: 10px; }
+    .badge {
+      font-size: 0.78rem;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .badge.ok { color: #86efac; border-color: #166534; background: #052e16; }
+    .badge.warn { color: #fcd34d; border-color: #92400e; background: #451a03; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    select, input, textarea, button {
+      font: inherit;
+      color: var(--text);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+    }
+    button {
+      cursor: pointer;
+      background: var(--panel);
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button:hover { border-color: var(--accent); background: #26354d; }
+    button.primary { background: #0284c7; border-color: #0284c7; color: #fff; font-weight: 600; }
+    button.primary:hover { background: #0369a1; }
+    button.success { background: #15803d; border-color: #15803d; color: #fff; font-weight: 600; }
+    button.small { padding: 4px 8px; font-size: 0.82rem; }
+    main { max-width: 1180px; margin: 0 auto; padding: 18px 20px 60px; display: grid; gap: 16px; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .card.verified { border-color: #166534; background: #11241d; }
+    .card h2 { margin: 0 0 10px; font-size: 0.98rem; color: #f8fafc; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .spacer { flex: 1; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
+    @media (max-width: 820px) { .grid-2 { grid-template-columns: 1fr; } }
+    .asr-box {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .asr-label { font-size: 0.78rem; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
+    .asr-text { white-space: pre-wrap; min-height: 2.2em; font-size: 0.96rem; }
+    textarea {
+      width: 100%;
+      min-height: 68px;
+      margin-top: 10px;
+      resize: vertical;
+      font-size: 1rem;
+      line-height: 1.5;
+    }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      font-size: 0.85rem;
+    }
+    .muted { color: var(--muted); font-size: 0.85rem; }
+    audio { height: 34px; width: 280px; max-width: 100%; }
+    .map-grid { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; }
+    .map-item {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+    .toast {
+      position: fixed;
+      bottom: 18px;
+      right: 18px;
+      background: #0f172a;
+      border: 1px solid var(--accent);
+      color: var(--text);
+      padding: 9px 14px;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s;
+    }
+    .toast.show { opacity: 1; }
+    .empty {
+      text-align: center;
+      padding: 40px 20px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>Mother AI — Audio Validator</span>
+      <span id="progressBadge" class="badge">0 / 0 verified</span>
+      <span id="saveBadge" class="badge ok">Ready</span>
+    </div>
+    <div class="controls">
+      <select id="jsonlSelect" title="Select JSONL file"></select>
+      <select id="speedSelect" title="Playback speed">
+        <option value="0.75">0.75x</option>
+        <option value="1" selected>1.0x</option>
+        <option value="1.25">1.25x</option>
+        <option value="1.5">1.5x</option>
+      </select>
+      <button class="primary" onclick="saveAll()">Save Verified JSONL</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>1. Speakers &amp; Per-Recording Mapping</h2>
+      <div class="row">
+        <input id="newSpeakerInput" type="text" placeholder="Create new speaker name (e.g. Appa, Sister)" style="min-width:260px;" />
+        <button onclick="addSpeaker()">+ Add Speaker</button>
+        <span class="spacer"></span>
+        <span id="speakerRoster" class="row"></span>
+      </div>
+      <div class="row" style="margin-top:12px;">
+        <label class="muted">Recording:</label>
+        <select id="fileFilter" onchange="onFilterChange()"></select>
+        <label class="muted">Raw speaker:</label>
+        <select id="rawFilter" onchange="renderSegments()">
+          <option value="">All raw speakers</option>
+        </select>
+        <label class="muted">Status:</label>
+        <select id="statusFilter" onchange="renderSegments()">
+          <option value="all">All</option>
+          <option value="unverified">Unverified</option>
+          <option value="verified">Verified</option>
+        </select>
+      </div>
+      <div id="mappingPanel" class="map-grid"></div>
+    </section>
+
+    <section id="missingBanner" class="card" style="display:none; border-color:#92400e; background:#451a03;">
+      <strong>Missing local WAV audio:</strong>
+      <span id="missingList" class="muted" style="color:#fcd34d;"></span>
+      <div class="muted" style="margin-top:4px; color:#fde68a;">Place matching WAV files in <code>data/intermediate/pilot_audio/</code> or <code>data/intermediate/normalized_audio/</code>.</div>
+    </section>
+
+    <section id="segmentsContainer" style="display:grid; gap:12px;"></section>
+  </main>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    let STATE = null;
+    let activeAudio = null;
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.remove('show'), 2200);
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    async function api(url, opts = {}) {
+      const res = await fetch(url, {
+        headers: { 'Content-Type': 'application/json' },
+        ...opts,
+      });
+      if (!res.ok) {
+        const err = await res.text();
+        throw new Error(err || `HTTP ${res.status}`);
+      }
+      return res.json();
+    }
+
+    async function loadState() {
+      STATE = await api('/api/state');
+      renderHeader();
+      renderRoster();
+      renderFilters();
+      renderMissingAudio();
+      renderMappingPanel();
+      renderSegments();
+    }
+
+    function renderHeader() {
+      document.getElementById('progressBadge').textContent =
+        `${STATE.verified_count} / ${STATE.total} verified`;
+      const sel = document.getElementById('jsonlSelect');
+      sel.innerHTML = '';
+      if (!STATE.available_jsonls.length) {
+        const opt = document.createElement('option');
+        opt.textContent = 'No JSONL found';
+        sel.appendChild(opt);
+      } else {
+        for (const p of STATE.available_jsonls) {
+          const opt = document.createElement('option');
+          opt.value = p;
+          opt.textContent = p;
+          if (p === STATE.jsonl_path) opt.selected = true;
+          sel.appendChild(opt);
+        }
+      }
+      sel.onchange = async () => {
+        await api('/api/select-jsonl', { method: 'POST', body: JSON.stringify({ path: sel.value }) });
+        await loadState();
+        showToast('Loaded ' + sel.value);
+      };
+    }
+
+    function renderRoster() {
+      const el = document.getElementById('speakerRoster');
+      el.innerHTML = STATE.speakers.map(s => `<span class="chip">${escapeHtml(s)}</span>`).join('');
+    }
+
+    function renderFilters() {
+      const fSel = document.getElementById('fileFilter');
+      const prev = fSel.value;
+      fSel.innerHTML = '';
+      for (const f of STATE.files) {
+        const opt = document.createElement('option');
+        opt.value = f;
+        opt.textContent = f;
+        if (f === prev) opt.selected = true;
+        fSel.appendChild(opt);
+      }
+      refreshRawFilter();
+    }
+
+    function refreshRawFilter() {
+      const f = document.getElementById('fileFilter').value;
+      const rSel = document.getElementById('rawFilter');
+      const prev = rSel.value;
+      rSel.innerHTML = '<option value="">All raw speakers</option>';
+      for (const raw of (STATE.raw_speakers_by_file[f] || [])) {
+        const opt = document.createElement('option');
+        opt.value = raw;
+        opt.textContent = raw;
+        if (raw === prev) opt.selected = true;
+        rSel.appendChild(opt);
+      }
+    }
+
+    function onFilterChange() {
+      refreshRawFilter();
+      renderMappingPanel();
+      renderSegments();
+    }
+
+    function renderMissingAudio() {
+      const banner = document.getElementById('missingBanner');
+      if (STATE.missing_audio && STATE.missing_audio.length) {
+        banner.style.display = 'block';
+        document.getElementById('missingList').textContent = STATE.missing_audio.join(', ');
+      } else {
+        banner.style.display = 'none';
+      }
+    }
+
+    function renderMappingPanel() {
+      const panel = document.getElementById('mappingPanel');
+      const file = document.getElementById('fileFilter').value;
+      if (!file) {
+        panel.innerHTML = '<span class="muted">Load a JSONL file from Kaggle or Colab to map speakers.</span>';
+        return;
+      }
+      const raws = STATE.raw_speakers_by_file[file] || [];
+      const currentMap = STATE.mappings[file] || {};
+      panel.innerHTML = raws.map(raw => {
+        const selected = currentMap[raw] || '';
+        const options = ['<option value="">-- assign name --</option>']
+          .concat(STATE.speakers.map(sp =>
+            `<option value="${escapeHtml(sp)}" ${sp === selected ? 'selected' : ''}>${escapeHtml(sp)}</option>`
+          )).join('');
+        return `
+          <div class="map-item">
+            <strong>${escapeHtml(raw)}</strong>
+            <span class="muted">&rarr;</span>
+            <select data-raw="${escapeHtml(raw)}">${options}</select>
+            <button class="small" onclick="playSample('${escapeHtml(file)}', '${escapeHtml(raw)}')">Play sample</button>
+          </div>
+        `;
+      }).join('') + (raws.length ? `<button class="primary small" onclick="applyMapping('${escapeHtml(file)}')">Apply Mapping to Recording</button>` : '');
+    }
+
+    function playUrl(url, audioEl) {
+      if (activeAudio && activeAudio !== audioEl) {
+        activeAudio.pause();
+      }
+      const speed = parseFloat(document.getElementById('speedSelect').value || '1');
+      audioEl.src = url;
+      audioEl.playbackRate = speed;
+      audioEl.play().catch(err => showToast('Playback error: ' + err.message));
+      activeAudio = audioEl;
+    }
+
+    function playSample(file, raw) {
+      const seg = STATE.segments.find(r => r.source_file === file && r.speaker_raw === raw);
+      if (!seg) return showToast('No sample segment found');
+      const url = `/api/audio-clip?file=${encodeURIComponent(file)}&start=${seg.start}&end=${Math.min(seg.end, seg.start + 6)}&pad=0.2`;
+      const tmp = new Audio();
+      playUrl(url, tmp);
+      showToast(`Playing sample of ${raw} (${seg.start}s–${seg.end}s)`);
+    }
+
+    async function addSpeaker() {
+      const inp = document.getElementById('newSpeakerInput');
+      const name = inp.value.trim();
+      if (!name) return;
+      const res = await api('/api/speakers', { method: 'POST', body: JSON.stringify({ name }) });
+      STATE.speakers = res.speakers;
+      inp.value = '';
+      renderRoster();
+      renderMappingPanel();
+      renderSegments();
+      showToast(`Added speaker "${name}"`);
+    }
+
+    async function applyMapping(file) {
+      const mapping = {};
+      document.querySelectorAll('#mappingPanel select[data-raw]').forEach(sel => {
+        if (sel.value) mapping[sel.dataset.raw] = sel.value;
+      });
+      const res = await api('/api/mapping', {
+        method: 'POST',
+        body: JSON.stringify({ source_file: file, mapping, apply_to_segments: true }),
+      });
+      STATE.mappings[file] = res.mapping;
+      for (const r of STATE.segments) {
+        if (r.source_file === file && mapping[r.speaker_raw]) {
+          r.speaker = mapping[r.speaker_raw];
+        }
+      }
+      renderSegments();
+      showToast(`Applied mapping to ${res.updated_segments} segments`);
+    }
+
+    async function updateSegment(segId, patch) {
+      document.getElementById('saveBadge').textContent = 'Saving...';
+      document.getElementById('saveBadge').className = 'badge warn';
+      const res = await api('/api/segment', {
+        method: 'POST',
+        body: JSON.stringify({ segment_id: segId, ...patch }),
+      });
+      const idx = STATE.segments.findIndex(r => r.segment_id === segId);
+      if (idx >= 0) STATE.segments[idx] = res.segment;
+      STATE.verified_count = res.verified_count;
+      STATE.speakers = res.speakers;
+      document.getElementById('progressBadge').textContent =
+        `${STATE.verified_count} / ${STATE.total} verified`;
+      document.getElementById('saveBadge').textContent = 'Saved';
+      document.getElementById('saveBadge').className = 'badge ok';
+      renderRoster();
+      const card = document.querySelector(`[data-seg="${CSS.escape(segId)}"]`);
+      if (card) card.classList.toggle('verified', !!res.segment.verified);
+    }
+
+    function useText(segId, field) {
+      const seg = STATE.segments.find(r => r.segment_id === segId);
+      if (!seg) return;
+      const val = seg[field] || '';
+      const ta = document.querySelector(`[data-seg="${CSS.escape(segId)}"] textarea`);
+      if (ta) ta.value = val;
+      updateSegment(segId, { text_original: val });
+      showToast(`Copied ${field} to text_original`);
+    }
+
+    async function saveAll() {
+      const res = await api('/api/save-all', { method: 'POST' });
+      showToast(`Saved ${res.verified_count}/${res.total} verified -> ${res.out_path}`);
+    }
+
+    function renderSegments() {
+      const container = document.getElementById('segmentsContainer');
+      const file = document.getElementById('fileFilter').value;
+      const rawF = document.getElementById('rawFilter').value;
+      const statusF = document.getElementById('statusFilter').value;
+
+      const list = STATE.segments.filter(r => {
+        if (file && r.source_file !== file) return false;
+        if (rawF && r.speaker_raw !== rawF) return false;
+        if (statusF === 'verified' && !r.verified) return false;
+        if (statusF === 'unverified' && r.verified) return false;
+        return true;
+      });
+
+      if (!list.length) {
+        container.innerHTML = `<div class="card empty">No segments match the current filter.</div>`;
+        return;
+      }
+
+      container.innerHTML = list.map(seg => {
+        const spOpts = ['<option value="">-- unassigned --</option>']
+          .concat(STATE.speakers.map(sp =>
+            `<option value="${escapeHtml(sp)}" ${sp === seg.speaker ? 'selected' : ''}>${escapeHtml(sp)}</option>`
+          )).join('');
+        const clipUrl = `/api/audio-clip?file=${encodeURIComponent(seg.source_file)}&start=${seg.start}&end=${seg.end}&pad=0.25`;
+        const dur = (seg.end - seg.start).toFixed(2);
+        return `
+          <article class="card ${seg.verified ? 'verified' : ''}" data-seg="${escapeHtml(seg.segment_id)}">
+            <div class="row">
+              <strong>${escapeHtml(seg.segment_id)}</strong>
+              <span class="badge">${seg.start}s – ${seg.end}s (${dur}s)</span>
+              <span class="badge">${escapeHtml(seg.speaker_raw || 'unknown')}</span>
+              <span class="badge">${escapeHtml(seg.detected_language || '?')}</span>
+              <span class="spacer"></span>
+              <label class="muted">Speaker:</label>
+              <select onchange="updateSegment('${escapeHtml(seg.segment_id)}', { speaker: this.value })">${spOpts}</select>
+              <label class="row" style="gap:6px; cursor:pointer;">
+                <input type="checkbox" ${seg.verified ? 'checked' : ''} onchange="updateSegment('${escapeHtml(seg.segment_id)}', { verified: this.checked })" />
+                <span>Verified</span>
+              </label>
+            </div>
+            <div class="row" style="margin-top:10px;">
+              <button class="primary small" onclick="const a=this.nextElementSibling; playUrl('${clipUrl}', a)">Play clip</button>
+              <audio controls preload="none"></audio>
+            </div>
+            <div class="grid-2">
+              <div class="asr-box">
+                <div class="asr-label">
+                  <span>faster-whisper</span>
+                  <button class="small" onclick="useText('${escapeHtml(seg.segment_id)}', 'whisper_text')">Use Whisper</button>
+                </div>
+                <div class="asr-text">${escapeHtml(seg.whisper_text || '')}</div>
+              </div>
+              <div class="asr-box">
+                <div class="asr-label">
+                  <span>AI4Bharat IndicConformer</span>
+                  <button class="small" onclick="useText('${escapeHtml(seg.segment_id)}', 'indic_text')">Use Indic</button>
+                </div>
+                <div class="asr-text">${escapeHtml(seg.indic_text || '(empty)')}</div>
+              </div>
+            </div>
+            <textarea placeholder="Verified text_original (keep Tamil in Tamil, English in English)"
+              onblur="updateSegment('${escapeHtml(seg.segment_id)}', { text_original: this.value })">${escapeHtml(seg.text_original || '')}</textarea>
+          </article>
+        `;
+      }).join('');
+    }
+
+    document.getElementById('newSpeakerInput').addEventListener('keydown', e => {
+      if (e.key === 'Enter') addSpeaker();
+    });
+
+    loadState().catch(err => {
+      document.getElementById('segmentsContainer').innerHTML =
+        `<div class="card empty">Failed to load state: ${escapeHtml(err.message)}</div>`;
+    });
+  </script>
+</body>
+</html>
