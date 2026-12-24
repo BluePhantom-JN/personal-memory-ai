@@ -14,8 +14,8 @@ Private, local-first, multilingual (Tamil / English / Tamil-English mixed) perso
 | **Phase 0** | Repo scaffold, Docker (MongoDB + Qdrant), FastAPI starter | [phase-0-setup.md](docs/phase-0-setup.md) | Complete |
 | **Phase 1** | Inventory, FFmpeg normalization, WhatsApp parser, Colab dual-ASR notebook | [phase-1-dataset-audio.md](docs/phase-1-dataset-audio.md) | Complete |
 | **Phase 2** | MongoDB + Qdrant Hybrid RAG memory engine (`BGE-M3`) | [phase-2-memory-rag.md](docs/phase-2-memory-rag.md) | Complete |
-| **Phase 3** | LLM, `personality.yaml`, prompt builder, response validator | [phase-3-llm-personality.md](docs/phase-3-llm-personality.md) | Next |
-| **Phase 4** | Voice ASR/TTS (`IndicF5` / `Indic-Speak`) & `/chat/voice` | [phase-4-voice.md](docs/phase-4-voice.md) | Planned |
+| **Phase 3** | LLM, `personality.yaml`, prompt builder, response validator | [phase-3-llm-personality.md](docs/phase-3-llm-personality.md) | Next (On Hold) |
+| **Phase 4** | Voice ASR/TTS (`IndicF5` / `Indic-Speak`) & `/chat/voice` | [phase-4-voice.md](docs/phase-4-voice.md) | Complete |
 | **Phase 5** | Angular UI (Conversation, Memory Archive, Recording Library, Eval) | [phase-5-angular-ui.md](docs/phase-5-angular-ui.md) | Planned |
 | **Phase 6** | Controlled Experiments 1–3 & optional Colab QLoRA fine-tuning | [phase-6-finetuning-eval.md](docs/phase-6-finetuning-eval.md) | Planned |
 
@@ -191,6 +191,91 @@ $env:PYTHONPATH="backend"
 - `data/evaluation/retrieval_baseline_report.json` (confirming `hybrid` achieves higher `Recall@5` and `MRR` than both `dense` and `keyword`)
 
 ### 5. Run Phase 2 Tests
+```powershell
+$env:PYTHONPATH="backend"
+.\.venv\Scripts\python.exe -m pytest backend/tests -v
+```
+
+---
+
+## Phase 4 — How to Run / Operate (Voice ASR/TTS & `/chat/voice`)
+
+Full architecture & specification: [docs/phase-4-voice.md](docs/phase-4-voice.md)
+
+Phase 4 runs immediately on local CPU (no MongoDB, Qdrant, GPU server, or Phase 3 RAG/LLM required — `/api/v1/chat/voice` routes through `PlaceholderPhase3Responder` while Phase 3 is on hold), or connects to Google Colab / Kaggle GPU via `VOICE_TTS_COLAB_URL` / `VOICE_ASR_COLAB_URL`. **XTTS-v2 is excluded** (no Tamil support); Colab/Kaggle evaluation targets **IndicF5** and **Indic-Speak**.
+
+**Required inputs & safeguards:**
+- Optional reference audio clip (`.wav`, `.mp3`, `.m4a`, `.ogg`, `.opus`, `.flac`, or `.webm` — opened strictly read-only; never place outputs under `data/raw/`).
+- If no curated clip is available yet, local synthesis still works immediately with default acoustic fallback, and `--synthetic` evaluation generates synthetic fixtures in memory.
+- **Mandatory AI-generated labelling:** Every synthesized WAV sidecar JSON, API JSON payload (`ai_generated: true`, `ai_generated_label: "AI-generated"`, `memory_type: "generated"`), WAV HTTP header (`X-Mother-AI-Generated: true`, `X-Mother-AI-Label: AI-generated`, `X-Mother-AI-Memory-Type: generated`), and evaluation report is explicitly tagged **AI-generated**.
+
+### 1. Immediate Voice Synthesis via CLI (Reference Clip + Text -> Playable WAV)
+```powershell
+$env:PYTHONPATH="backend"
+.\.venv\Scripts\python.exe -m app.voice.tts `
+  --text "காலை வணக்கம், நல்லா தூங்கினீங்களா? Today evening call பண்ணு." `
+  --ref "<path-to-reference-clip.wav>" `
+  --language auto `
+  --out data/intermediate/voice_outputs/immediate_playback.wav
+```
+- Omit `--ref` to synthesize with the default acoustic voice profile without a clip, or pass `--colab-url <tunnel-url>/synthesize --backend indicf5` to use the Colab/Kaggle GPU server.
+- **Expected outputs:** `data/intermediate/voice_outputs/immediate_playback.wav` (16 kHz mono 16-bit PCM WAV) and `data/intermediate/voice_outputs/immediate_playback.json` (metadata tagged `ai_generated: true`).
+
+### 2. Start Local FastAPI (`127.0.0.1:8000`) & Call Voice Endpoints
+Optional: to route synthesis to your Colab/Kaggle GPU notebook server before starting FastAPI, set:
+```powershell
+$env:VOICE_TTS_COLAB_URL="https://<your-tunnel-url>/synthesize"
+```
+Start FastAPI bound to `127.0.0.1:8000`:
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --reload --host 127.0.0.1 --port 8000
+```
+Verify all three Phase 4 endpoints from another PowerShell terminal:
+```powershell
+# 1) Synthesize speech from text (+ optional reference_audio_path) -> JSON with audio_base64 & URL
+$synth = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/v1/voice/synthesize" `
+  -ContentType "application/json" `
+  -Body '{"text":"Good morning, please have your breakfast.","language":"en","response_format":"json"}'
+$synth | Select-Object audio_id, synthesized_audio_url, ai_generated, ai_generated_label, memory_type, backend
+
+# 2) Download/play the generated WAV directly (includes X-Mother-AI-Generated headers)
+Invoke-WebRequest -Uri ("http://127.0.0.1:8000" + $synth.synthesized_audio_url) `
+  -OutFile "data/intermediate/voice_outputs/api_playback.wav"
+
+# 3) End-to-end voice chat: upload audio -> ASR -> PlaceholderPhase3Responder -> TTS
+curl.exe -s -X POST "http://127.0.0.1:8000/api/v1/chat/voice" `
+  -F "audio=@data/intermediate/voice_outputs/api_playback.wav" `
+  -F "language=auto"
+```
+**Quick verification check:**
+- `POST /api/v1/voice/synthesize` returns HTTP `200` with `ai_generated: true`, `ai_generated_label: "AI-generated"`, `memory_type: "generated"`, non-empty `audio_base64`, and `synthesized_audio_url`.
+- `GET /api/v1/voice/audio/{audio_id}` returns HTTP `200` (`audio/wav`) with `X-Mother-AI-Generated: true`, `X-Mother-AI-Label: AI-generated`, and `X-Mother-AI-Memory-Type: generated`.
+- `POST /api/v1/chat/voice` returns HTTP `200` with `transcript`, `detected_language`, `ai_text` (`responder_mode: "phase3_placeholder"`, `sources: []`), `synthesized_audio_url`, and `ai_generated: true`.
+
+### 3. Run Multilingual Voice Benchmark Evaluation (`36` Sentences: `ta` / `en` / `ta-en`)
+Run in synthetic mode (zero dataset required — generates synthetic reference audio & dataset rows in memory):
+```powershell
+$env:PYTHONPATH="backend"
+.\.venv\Scripts\python.exe -m app.voice.voice_evaluator `
+  --synthetic `
+  --report-out data/evaluation/voice_eval_synthetic_report.json
+```
+Or evaluate against a curated `voice_dataset.jsonl` and clean mother reference clip:
+```powershell
+$env:PYTHONPATH="backend"
+.\.venv\Scripts\python.exe -m app.voice.voice_evaluator `
+  --voice-dataset data/curated/voice_dataset.jsonl `
+  --reference-audio "<path-to-clean-mother-clip.wav>" `
+  --report-out data/evaluation/voice_eval_report.json
+```
+**Expected outputs:** `data/evaluation/voice_eval_synthetic_report.json` (or `voice_eval_report.json`) with clean mother-only dataset metrics, per-language pass rates/RTF/RMS across `ta`, `en`, and `ta-en`, and the 6-dimension evaluation rubric (`pronunciation_accuracy`, `voice_similarity`, `naturalness`, `rhythm`, `code_switching`, `audio_artifacts`).
+
+### 4. Run Colab / Kaggle GPU Evaluation Notebook
+Open [notebooks/03_tts_voice_evaluation.ipynb](notebooks/03_tts_voice_evaluation.ipynb) in Google Colab or Kaggle (`RUNTIME = 'auto'`):
+- By default (`USE_SYNTHETIC_FIXTURES = True`), the notebook auto-generates a synthetic 16 kHz mono PCM WAV reference clip and `voice_dataset.jsonl` and runs all 36 benchmark sentences across **IndicF5** and **Indic-Speak** (with **XTTS-v2** explicitly excluded).
+- When ready for live GPU cloning, upload `voice_dataset.jsonl` and a clean `mother` reference WAV to private Drive (`MyDrive/mother_ai/`) or a private Kaggle Dataset, set `LOAD_GPU_TTS_WEIGHTS = True`, and optionally set `ENABLE_GPU_HTTP_SERVER = True` to expose `/synthesize` via `cloudflared` or `ngrok` for `VOICE_TTS_COLAB_URL`.
+
+### 5. Run Phase 4 & Full Test Suite
 ```powershell
 $env:PYTHONPATH="backend"
 .\.venv\Scripts\python.exe -m pytest backend/tests -v

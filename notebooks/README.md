@@ -9,6 +9,13 @@ Both Colab and Kaggle run Python 3.13, which `pyannote.audio` 3.x, `ctranslate2`
 - **`01_pilot_diarization_dual_asr_kaggle.ipynb`** — Dedicated **Kaggle** notebook running `pyannote/speaker-diarization-3.1` (`num_speakers=2`) + `faster-whisper` + AI4Bharat `IndicConformer` (NeMo) in one notebook.
 - **`02_batch_transcription.ipynb`** — Full 10+ hour resumable batch diarization + overlap flagging + winning ASR model (`whisper`, `indic`, or `both`) for both Colab and Kaggle (`RUNTIME = 'auto'`).
 
+## Phase 4 Notebooks
+- **`03_tts_voice_evaluation.ipynb`** — Colab & Kaggle (`RUNTIME = 'auto'`) multilingual TTS evaluation and optional GPU TTS HTTP server.
+  - **Code-first synthetic mode (`USE_SYNTHETIC_FIXTURES = True`):** Auto-generates a synthetic 16 kHz mono PCM WAV reference clip and synthetic `voice_dataset.jsonl` when no curated dataset/reference clip is mounted yet.
+  - **Clean mother-only dataset measurement:** Filters `voice_dataset.jsonl` strictly to `speaker == "mother"`, `verified != False`, `overlapping == False`, `noisy == False`, and `clipped == False`.
+  - **Model policy:** Explicitly excludes **XTTS-v2** (no Tamil support) and evaluates **IndicF5** and **Indic-Speak** (with a pluggable acoustic dry-run fallback when GPU weights aren't loaded) on the fixed 36-sentence benchmark (`12 ta`, `12 en`, `12 ta-en`) across all 6 rubric dimensions.
+  - **AI-generated labelling:** Tags every generated WAV sidecar JSON and `tts_evaluation_report.json` with `ai_generated: true`, `ai_generated_label: "AI-generated"`, and `memory_type: "generated"`.
+  - **Optional GPU HTTP endpoint:** Set `ENABLE_GPU_HTTP_SERVER = True` to launch FastAPI (`POST /synthesize`) behind a `cloudflared` or `ngrok` tunnel and pass `<tunnel-url>/synthesize` as `VOICE_TTS_COLAB_URL` to the local backend.
+
 ## Planned Notebooks
-- `03_tts_voice_evaluation.ipynb` — Evaluate `IndicF5` / `Indic-Speak` on Tamil, English, and mixed sentences.
 - `04_lora_finetuning.ipynb` — Optional QLoRA experiment on verified mother-only conversation pairs.

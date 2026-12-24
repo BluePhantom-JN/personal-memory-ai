@@ -55,6 +55,20 @@ class Settings(BaseSettings):
     audio_target_sample_rate: int = 16000
     audio_target_channels: int = 1
 
+    # Voice intelligence (Phase 4)
+    voice_output_dir: Path = Path("./data/intermediate/voice_outputs")
+    voice_asr_backend: str = "auto"  # "auto" | "faster_whisper" | "colab_http" | "local_fallback"
+    voice_asr_model_size: str = "medium"
+    voice_asr_colab_url: str | None = None
+    voice_asr_timeout_seconds: float = 60.0
+    voice_tts_backend: str = "auto"  # "auto" | "colab_http" | "indicf5" | "indic_speak" | "local_fallback"
+    voice_tts_model: str = "indicf5"
+    voice_tts_colab_url: str | None = None
+    voice_tts_default_sample_rate: int = 16000
+    voice_tts_timeout_seconds: float = 60.0
+    voice_max_upload_bytes: int = 26214400  # 25 MB
+    voice_default_reference_audio: Path | None = None
+
 
 @lru_cache
 def get_settings() -> Settings:
