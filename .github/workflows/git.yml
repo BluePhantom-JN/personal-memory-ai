@@ -1,0 +1,66 @@
+name: Block PRs to Main
+
+on:
+  pull_request_target:
+    branches:
+      - main
+    types:
+      - opened
+      - reopened
+      - synchronize
+      - edited
+      - ready_for_review
+
+permissions:
+  pull-requests: write
+
+concurrency:
+  group: block-pr-to-main-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  block-pr-to-main:
+    name: Reject pull request to main
+    runs-on: ubuntu-latest
+    if: github.event.pull_request.base.ref == 'main'
+    steps:
+      - name: Comment, close PR, and fail check
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const pull_number = context.payload.pull_request.number;
+            const headRef =
+              (context.payload.pull_request.head && context.payload.pull_request.head.ref) ||
+              'unknown';
+            const safeHeadRef = headRef.replace(/`/g, '');
+
+            const { data: pr } = await github.rest.pulls.get({
+              owner,
+              repo,
+              pull_number,
+            });
+
+            if (pr.state === 'open') {
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: pull_number,
+                body: [
+                  `Pull requests targeting \`main\` are not allowed in this repository (attempted \`${safeHeadRef}\` -> \`main\`).`,
+                  '',
+                  'This pull request has been automatically closed. Please target a non-`main` branch instead.',
+                ].join('\n'),
+              });
+
+              await github.rest.pulls.update({
+                owner,
+                repo,
+                pull_number,
+                state: 'closed',
+              });
+            }
+
+            core.setFailed(
+              `Pull requests targeting 'main' are not allowed (PR #${pull_number}: '${safeHeadRef}' -> 'main').`
+            );
