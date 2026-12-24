@@ -113,6 +113,11 @@ Both dedicated notebooks run `pyannote/speaker-diarization-3.1` (`num_speakers=2
   - Set Accelerator to `GPU T4 x2`, Internet to **On**, and attach `HF_TOKEN` via **Add-ons → Secrets**.
   - Download `pilot_asr_comparison.jsonl` from `/kaggle/working/pilot_outputs/`.
 
+- **Full-batch audio (Colab or Kaggle):** [notebooks/02_batch_transcription.ipynb](notebooks/02_batch_transcription.ipynb)
+  - Upload `data/intermediate/normalized_audio/*.wav` to `MyDrive/mother_ai/normalized_audio/` (Colab) or a **Private** Kaggle Dataset.
+  - Set `ASR_MODEL` to the winning pilot model (`'whisper'`, `'indic'`, or `'both'`). Runs resumable 2-speaker diarization + overlap flagging (`overlapping: true/false`) and saves `batch_transcripts.jsonl` + `batch_progress.json`.
+  - Download `batch_transcripts.jsonl` to `data/intermediate/transcripts/` for verification in the Audio Validator.
+
 ### 4. Validate Audio, Name Speakers & Verify Transcripts (Local Web App)
 Place the downloaded `pilot_asr_comparison.jsonl` in `data/intermediate/pilot_outputs/`, then launch the local [Audio Validator](tools/audio_validator/README.md):
 ```powershell

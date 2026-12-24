@@ -168,9 +168,9 @@ Supports Android and iOS formats, multiline messages, system-noise filtering, sc
 - `data/curated/whatsapp_segments.jsonl`
 
 #### 4b. Full-Batch Audio (Remaining 9+ Hours on Colab or Kaggle)
-1. Upload the remaining files from `data/intermediate/normalized_audio/*.wav` to your private Google Drive folder or Kaggle Dataset.
-2. Run the winning ASR model from Step 3 (with `pyannote/speaker-diarization-3.1`, `num_speakers=2`) across the full batch (`02_batch_transcription.ipynb` planned).
-3. Download results locally under `data/intermediate/transcripts/` and run `tools/audio_validator/app.py` to prioritize verifying key memories and clean non-overlapping `mother`-only clips.
+1. Upload the files from `data/intermediate/normalized_audio/*.wav` to your private Google Drive folder (`MyDrive/mother_ai/normalized_audio/`) or private Kaggle Dataset.
+2. Open [02_batch_transcription.ipynb](../notebooks/02_batch_transcription.ipynb), set `ASR_MODEL` to the winning model from Step 3 (`'whisper'`, `'indic'`, or `'both'`), optionally add already-verified pilot filenames to `SKIP_FILES`, and run all cells (`RESUME = True` checkpoints after every file).
+3. Download `batch_transcripts.jsonl` locally under `data/intermediate/transcripts/` and run `tools/audio_validator/app.py` to prioritize verifying key memories and clean non-overlapping `mother`-only clips.
 
 #### 4c. Curated Datasets (`data/curated/*.jsonl`)
 - `conversations.jsonl` — verified mother–son conversation pairs
