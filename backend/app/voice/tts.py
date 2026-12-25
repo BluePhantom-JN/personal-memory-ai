@@ -114,6 +114,25 @@ def _load_reference_audio(
     return None, None, None, False
 
 
+def resolve_reference_text(
+    reference_text: str | None,
+    reference_audio_path: Path | None,
+) -> str:
+    """Return the reference clip transcript: explicit text, else a same-named `.txt` sidecar."""
+    if reference_text and reference_text.strip():
+        return reference_text.strip()
+    if reference_audio_path is not None:
+        sidecar = Path(reference_audio_path).with_suffix(".txt")
+        if sidecar.is_file():
+            try:
+                return sidecar.read_text(encoding="utf-8-sig").strip()
+            except (OSError, UnicodeDecodeError) as exc:
+                raise AudioValidationError(
+                    f"Unable to read reference transcript {sidecar}: {exc}"
+                ) from exc
+    return ""
+
+
 class BaseTTSBackend(ABC):
     """Abstract text-to-speech backend interface."""
 
@@ -126,6 +145,7 @@ class BaseTTSBackend(ABC):
         reference_audio_bytes: bytes | None = None,
         reference_filename: str | None = None,
         reference_audio_path: Path | None = None,
+        reference_text: str | None = None,
     ) -> SynthesisResult:
         """Synthesize text into playable 16-bit PCM WAV bytes."""
 
@@ -149,6 +169,7 @@ class LocalFallbackTTSBackend(BaseTTSBackend):
         reference_audio_bytes: bytes | None = None,
         reference_filename: str | None = None,
         reference_audio_path: Path | None = None,
+        reference_text: str | None = None,
     ) -> SynthesisResult:
         cleaned_text, resolved_lang = _resolve_tts_text_and_language(text, language)
         _, ref_profile, _, ref_used = _load_reference_audio(
@@ -210,6 +231,7 @@ class ColabHTTPTTSBackend(BaseTTSBackend):
         reference_audio_bytes: bytes | None = None,
         reference_filename: str | None = None,
         reference_audio_path: Path | None = None,
+        reference_text: str | None = None,
     ) -> SynthesisResult:
         cleaned_text, resolved_lang = _resolve_tts_text_and_language(text, language)
         ref_wav, _, ref_upload_name, ref_used = _load_reference_audio(
@@ -230,14 +252,22 @@ class ColabHTTPTTSBackend(BaseTTSBackend):
                 )
             }
 
+        form_data = {
+            "text": cleaned_text,
+            "language": resolved_lang,
+            "model": self.model_name,
+        }
+        if ref_wav is not None:
+            # An uploaded clip replaces reference_audio_path, so never use that path's sidecar.
+            sidecar_path = None if reference_audio_bytes is not None else reference_audio_path
+            ref_text = resolve_reference_text(reference_text, sidecar_path)
+            if ref_text:
+                form_data["reference_text"] = ref_text
+
         try:
             response = httpx.post(
                 self.endpoint_url,
-                data={
-                    "text": cleaned_text,
-                    "language": resolved_lang,
-                    "model": self.model_name,
-                },
+                data=form_data,
                 files=files,
                 timeout=self.timeout_seconds,
             )
@@ -409,6 +439,13 @@ def main(argv: list[str] | None = None) -> None:
         help="Optional read-only path to a reference audio clip.",
     )
     parser.add_argument(
+        "--ref-text",
+        dest="reference_text",
+        type=str,
+        default=None,
+        help="Exact words spoken in the reference clip (default: same-named .txt next to --ref).",
+    )
+    parser.add_argument(
         "--language",
         type=str,
         default="auto",
@@ -459,6 +496,7 @@ def main(argv: list[str] | None = None) -> None:
                 args.text,
                 language=args.language,
                 reference_audio_path=ref_path,
+                reference_text=args.reference_text,
             )
             pbar.update(1)
 

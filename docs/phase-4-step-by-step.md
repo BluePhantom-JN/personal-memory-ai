@@ -107,6 +107,7 @@ Choose any of these 4 ways to supply it (without modifying your original file):
      -F "text=Morning coffee ready-ஆ?" `
      -F "language=ta-en" `
      -F "reference_audio=@data/intermediate/mother_sample.wav" `
+     -F "reference_text=<exact words spoken in the clip>" `
      -o data/intermediate/voice_outputs/uploaded_ref_out.json
    ```
 
@@ -121,6 +122,8 @@ Choose any of these 4 ways to supply it (without modifying your original file):
    ```ini
    VOICE_DEFAULT_REFERENCE_AUDIO=data/intermediate/mother_sample.wav
    ```
+
+> **Reference transcript:** `IndicF5` needs the exact words spoken in the clip. Save them as a `.txt` file with the same name next to the clip, or pass `--ref-text` (CLI) or `reference_text` (API). Uploaded clips always need `reference_text`.
 
 > **Precedence order:** uploaded `reference_audio` > `reference_audio_path` > `VOICE_DEFAULT_REFERENCE_AUDIO` > no-reference fallback.
 
@@ -138,7 +141,7 @@ Heavy voice-cloning synthesis (`IndicF5`) runs in [03_tts_voice_evaluation.ipynb
 - **Kaggle:**
   1. Import the notebook, set Accelerator to **GPU**, and turn **Internet On**.
   2. Attach `HF_TOKEN` under **Add-ons → Secrets**.
-  3. Attach a **Private** Kaggle Dataset containing `*mother*ref*.wav` / `voice_dataset.jsonl` (or leave `USE_SYNTHETIC_FIXTURES = True`).
+  3. Set `GDRIVE_LINK` in Cell 1 to a Google Drive zip or folder, or attach a **Private** Kaggle Dataset, containing `*mother*ref*.wav` / `voice_dataset.jsonl` (or leave `USE_SYNTHETIC_FIXTURES = True`).
 
 ### Step 2 — Enable GPU Weights & Remote HTTP Server in Cell 1
 In **Cell 1** of [03_tts_voice_evaluation.ipynb](../notebooks/03_tts_voice_evaluation.ipynb), set:
@@ -147,7 +150,7 @@ LOAD_GPU_TTS_WEIGHTS = True
 ENABLE_GPU_HTTP_SERVER = True
 TUNNEL_PROVIDER = 'cloudflared'   # no token required; or 'ngrok' with NGROK_AUTHTOKEN secret
 ```
-*(Note: `IndicF5` loads `ai4bharat/IndicF5` out of the box when `torch.cuda.is_available()` is True; `indic_speak` has a pluggable GPU loader hook in Cell 4 where you plug in its package/weights when ready.)*
+*(Note: Cell 4 installs `IndicF5` in its own environment and stops with an error if it cannot load. It needs a real `*mother*ref*.wav` clip with a same-named `.txt` transcript; create both with `python -m app.voice.dataset_exporter`. `Indic-Speak` is excluded because it cannot clone voices.)*
 
 Run Cells **1–7**. Cell 7 launches FastAPI (`GET /health`, `POST /synthesize`) inside the GPU runtime and prints a public tunnel URL (for example `https://something.trycloudflare.com`).
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import codecs
 import io
 import json
 import math
@@ -388,3 +389,212 @@ def test_gpu_notebooks_use_tqdm_and_parse_cleanly():
             assert "from tqdm import tqdm" in combined
         else:
             assert "from tqdm.auto import tqdm" in combined
+
+
+def test_batch_notebook_kaggle_indic_only_and_live_tqdm_execution(tmp_path: Path):
+    nb_path = REPO_ROOT / "notebooks" / "02_batch_transcription.ipynb"
+    nb = json.loads(nb_path.read_text(encoding="utf-8"))
+    cells_src = ["".join(cell.get("source", [])) for cell in nb["cells"] if cell.get("cell_type") == "code"]
+    combined = "\n".join(cells_src)
+
+    # Dedicated Kaggle + IndicConformer assertions (no Colab, no faster-whisper, no tqdm.auto widget comms)
+    assert "google.colab" not in combined
+    assert "faster_whisper" not in combined
+    assert "faster-whisper" not in combined
+    assert "tqdm.auto" not in combined
+    assert "MPLBACKEND=Agg" in combined
+    assert "unzip" in combined and "'-o'" in combined
+    assert "ai4bharat/indicconformer_stt_ta_hybrid_ctc_rnnt_large" in combined
+
+    # Extract exact %%writefile /tmp/batch_stage1_diarize.py and /tmp/batch_stage2_indic.py scripts
+    stage1_src = ""
+    stage2_src = ""
+    for src in cells_src:
+        if src.startswith("%%writefile /tmp/batch_stage1_diarize.py"):
+            stage1_src = src.split("\n", 1)[1]
+        elif src.startswith("%%writefile /tmp/batch_stage2_indic.py"):
+            stage2_src = src.split("\n", 1)[1]
+    assert stage1_src and stage2_src
+
+    stage1_script = tmp_path / "batch_stage1_diarize.py"
+    stage2_script = tmp_path / "batch_stage2_indic.py"
+    stage1_script.write_text(stage1_src, encoding="utf-8")
+    stage2_script.write_text(stage2_src, encoding="utf-8")
+
+    # Create synthetic 16 kHz mono WAV inputs + output directory
+    wav_dir = tmp_path / "wavs"
+    out_dir = tmp_path / "transcripts"
+    out_dir.mkdir()
+    wav1 = wav_dir / "call_01.wav"
+    wav2 = wav_dir / "call_02.wav"
+    _write_pcm_wav(wav1, duration_sec=0.8)
+    _write_pcm_wav(wav2, duration_sec=0.8)
+
+    # Create minimal stub packages on PYTHONPATH so both stage scripts execute end-to-end
+    stubs = tmp_path / "stubs"
+    (stubs / "pyannote" / "audio").mkdir(parents=True)
+    (stubs / "nemo" / "collections" / "asr").mkdir(parents=True)
+    (stubs / "soundfile").mkdir(parents=True)
+    (stubs / "torch").mkdir(parents=True)
+    (stubs / "huggingface_hub").mkdir(parents=True)
+
+    (stubs / "torch" / "__init__.py").write_text(
+        "\n".join(
+            [
+                "class _Cuda:",
+                "    @staticmethod",
+                "    def is_available(): return False",
+                "cuda = _Cuda()",
+                "def device(name): return name",
+                "class _Tensor:",
+                "    def __init__(self, arr): self.arr = arr",
+                "    def unsqueeze(self, dim): return self",
+                "def from_numpy(arr): return _Tensor(arr)",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    (stubs / "soundfile" / "__init__.py").write_text(
+        "\n".join(
+            [
+                "import struct, wave",
+                "class _Arr:",
+                "    def __init__(self, n): self.n = n; self.ndim = 1",
+                "    def __len__(self): return self.n",
+                "    def __getitem__(self, s): return _Arr(max(0, (s.stop or self.n) - (s.start or 0)))",
+                "def read(path, dtype='float32'):",
+                "    with wave.open(path, 'rb') as wf:",
+                "        return _Arr(wf.getnframes()), wf.getframerate()",
+                "def write(path, data, sr):",
+                "    with wave.open(path, 'wb') as wf:",
+                "        wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(sr)",
+                "        wf.writeframes(struct.pack('<' + 'h' * len(data), *([0] * len(data))))",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    (stubs / "pyannote" / "__init__.py").write_text("", encoding="utf-8")
+    (stubs / "pyannote" / "audio" / "__init__.py").write_text(
+        "\n".join(
+            [
+                "class _Turn:",
+                "    def __init__(self, s, e): self.start = s; self.end = e",
+                "class _Ann:",
+                "    def itertracks(self, yield_label=True):",
+                "        return [(_Turn(0.0, 0.4), None, 'SPEAKER_00'), (_Turn(0.4, 0.8), None, 'SPEAKER_01')]",
+                "class Pipeline:",
+                "    @classmethod",
+                "    def from_pretrained(cls, *a, **kw): return cls()",
+                "    def to(self, dev): return self",
+                "    def __call__(self, inp, num_speakers=2): return _Ann()",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    (stubs / "huggingface_hub" / "__init__.py").write_text(
+        "\n".join(
+            [
+                "def list_repo_files(repo, token=None): return ['indic.nemo']",
+                "def hf_hub_download(repo, fname, token=None): return '/fake/indic.nemo'",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    (stubs / "nemo" / "__init__.py").write_text("", encoding="utf-8")
+    (stubs / "nemo" / "collections" / "__init__.py").write_text("", encoding="utf-8")
+    (stubs / "nemo" / "collections" / "asr" / "__init__.py").write_text(
+        "\n".join(
+            [
+                "class _Model:",
+                "    def freeze(self): pass",
+                "    def to(self, dev): return self",
+                "    def transcribe(self, paths, batch_size=1, language_id='ta', verbose=False):",
+                "        return ['வணக்கம் அம்மா']",
+                "class _ASRModel:",
+                "    @staticmethod",
+                "    def restore_from(path, map_location='cpu'): return _Model()",
+                "class _Models:",
+                "    ASRModel = _ASRModel",
+                "models = _Models()",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    cfg_path = tmp_path / "batch_config.json"
+    s1_stats_path = tmp_path / "batch_stage1_stats.json"
+    s2_stats_path = tmp_path / "batch_stage2_stats.json"
+    cfg_path.write_text(
+        json.dumps(
+            {
+                "runtime": "kaggle",
+                "asr_model": "indic",
+                "wav_files": [str(wav1), str(wav2)],
+                "all_wavs": [str(wav1), str(wav2)],
+                "out_dir": str(out_dir),
+                "num_speakers": 2,
+                "indic_repo": "ai4bharat/indicconformer_stt_ta_hybrid_ctc_rnnt_large",
+                "indic_decoder": "rnnt",
+                "indic_language_id": "ta",
+                "checkpoint_every": 1,
+                "min_turn_sec": 0.35,
+                "max_merge_gap_sec": 0.4,
+                "overlap_tolerance_sec": 0.05,
+                "resume": True,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    sub_env = os.environ.copy()
+    sub_env["PYTHONPATH"] = str(stubs)
+    sub_env["HF_TOKEN"] = "hf_test_token"
+    sub_env["MPLBACKEND"] = "Agg"
+    sub_env["PYTHONUNBUFFERED"] = "1"
+    sub_env["BATCH_CONFIG_PATH"] = str(cfg_path)
+    sub_env["BATCH_STAGE1_STATS_PATH"] = str(s1_stats_path)
+    sub_env["BATCH_STAGE2_STATS_PATH"] = str(s2_stats_path)
+
+    def _stream_run(script: Path) -> str:
+        proc = subprocess.Popen(
+            [sys.executable, "-u", str(script)],
+            env=sub_env,
+            bufsize=0,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
+        assert proc.stdout is not None
+        dec = codecs.getincrementaldecoder("utf-8")("replace")
+        chunks: list[str] = []
+        while True:
+            chunk = proc.stdout.read(4096)
+            if not chunk:
+                break
+            chunks.append(dec.decode(chunk))
+        chunks.append(dec.decode(b"", final=True))
+        rc = proc.wait()
+        output = "".join(chunks)
+        assert rc == 0, output
+        return output
+
+    out1 = _stream_run(stage1_script)
+    assert "[Stage 1] Diarizing:" in out1
+    assert "100%" in out1
+
+    out2 = _stream_run(stage2_script)
+    assert "[Stage 2] IndicConformer:" in out2
+    assert "100%" in out2
+
+    rows = [
+        json.loads(line)
+        for line in (out_dir / "batch_transcripts.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    assert len(rows) == 4
+    assert all(r["asr_model_used"] == "indic" for r in rows)
+    assert all(r["indic_text"] == "வணக்கம் அம்மா" for r in rows)
+    assert all(r["detected_language"] == "ta" for r in rows)
+    assert all(r["whisper_text"] == "" for r in rows)
+
+    progress = json.loads((out_dir / "batch_progress.json").read_text(encoding="utf-8"))
+    assert set(progress["completed"]) == {"call_01.wav", "call_02.wav"}

@@ -32,7 +32,7 @@ flowchart LR
 
 Evaluate on **Google Colab GPU** (`notebooks/03_tts_voice_evaluation.ipynb`):
 - **IndicF5** — Tamil-capable reference-audio TTS candidate.
-- **Indic-Speak** — newer Indian-language TTS candidate (verify speaker-conditioning support).
+- **Indic-Speak** — excluded: preset speakers only, no voice cloning.
 - **Third-party APIs (e.g., ElevenLabs)** — evaluate *only* if consent/eligibility rules are satisfied.
 
 ### 3. Fixed 30–50 Sentence Evaluation Set

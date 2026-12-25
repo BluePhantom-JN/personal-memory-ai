@@ -6,16 +6,22 @@
   <title>Mother AI — Audio Validator</title>
   <style>
     :root {
-      --bg: #0f172a;
-      --panel: #1e293b;
-      --panel-2: #162032;
-      --border: #334155;
+      --bg: #0b1120;
+      --panel: #131c31;
+      --panel-2: #0f172a;
+      --panel-3: #1b2742;
+      --border: #2b3a59;
       --text: #e2e8f0;
       --muted: #94a3b8;
       --accent: #38bdf8;
+      --accent-2: #0284c7;
       --green: #22c55e;
+      --green-bg: #0d2b1d;
+      --green-border: #166534;
       --amber: #f59e0b;
       --red: #ef4444;
+      --diff-bg: rgba(245, 158, 11, 0.22);
+      --diff-border: rgba(245, 158, 11, 0.55);
     }
     * { box-sizing: border-box; }
     body {
@@ -28,119 +34,324 @@
     header {
       position: sticky;
       top: 0;
-      z-index: 20;
-      background: rgba(15, 23, 42, 0.96);
+      z-index: 30;
+      background: rgba(11, 17, 32, 0.96);
       border-bottom: 1px solid var(--border);
-      padding: 12px 20px;
+      padding: 10px 18px;
       display: flex;
       flex-wrap: wrap;
-      gap: 12px;
+      gap: 10px;
       align-items: center;
       justify-content: space-between;
       backdrop-filter: blur(8px);
     }
-    .brand { font-weight: 700; font-size: 1.05rem; display: flex; align-items: center; gap: 10px; }
+    .brand {
+      font-weight: 700;
+      font-size: 1rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .progress-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .progress-bar {
+      width: 110px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--panel-3);
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #0ea5e9, #22c55e);
+      transition: width 0.2s ease;
+    }
     .badge {
-      font-size: 0.78rem;
-      padding: 3px 9px;
+      font-size: 0.76rem;
+      padding: 2px 9px;
       border-radius: 999px;
       background: var(--panel);
       border: 1px solid var(--border);
       color: var(--muted);
+      white-space: nowrap;
     }
-    .badge.ok { color: #86efac; border-color: #166534; background: #052e16; }
+    .badge.ok { color: #86efac; border-color: var(--green-border); background: #052e16; }
     .badge.warn { color: #fcd34d; border-color: #92400e; background: #451a03; }
-    .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .badge.info { color: #7dd3fc; border-color: #0369a1; background: #082f49; }
+    .controls { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
     select, input, textarea, button {
       font: inherit;
       color: var(--text);
       background: var(--panel-2);
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 6px 10px;
+      padding: 5px 10px;
+    }
+    select:focus, input:focus, textarea:focus, button:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
     }
     button {
       cursor: pointer;
-      background: var(--panel);
-      transition: background 0.15s, border-color 0.15s;
+      background: var(--panel-3);
+      transition: background 0.12s, border-color 0.12s, transform 0.05s;
     }
-    button:hover { border-color: var(--accent); background: #26354d; }
-    button.primary { background: #0284c7; border-color: #0284c7; color: #fff; font-weight: 600; }
-    button.primary:hover { background: #0369a1; }
-    button.success { background: #15803d; border-color: #15803d; color: #fff; font-weight: 600; }
+    button:hover:not(:disabled) { border-color: var(--accent); background: #233356; }
+    button:active:not(:disabled) { transform: translateY(1px); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.primary { background: var(--accent-2); border-color: var(--accent-2); color: #fff; font-weight: 600; }
+    button.primary:hover:not(:disabled) { background: #0369a1; }
+    button.success { background: #15803d; border-color: #16a34a; color: #fff; font-weight: 600; }
+    button.success:hover:not(:disabled) { background: #166534; }
+    button.ghost { background: transparent; border-color: var(--border); }
+    button.active-tab { background: var(--accent-2); border-color: var(--accent); color: #fff; font-weight: 600; }
     button.small { padding: 4px 8px; font-size: 0.82rem; }
-    main { max-width: 1180px; margin: 0 auto; padding: 18px 20px 60px; display: grid; gap: 16px; }
+    .segmented {
+      display: inline-flex;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .segmented button {
+      border: none;
+      background: transparent;
+      padding: 4px 9px;
+      font-size: 0.82rem;
+      border-radius: 6px;
+    }
+    .segmented button.active {
+      background: var(--accent-2);
+      color: #fff;
+      font-weight: 600;
+    }
+
+    main {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 12px 18px 80px;
+      display: grid;
+      gap: 12px;
+    }
     .card {
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 16px;
+      padding: 14px;
     }
-    .card.verified { border-color: #166534; background: #11241d; }
-    .card h2 { margin: 0 0 10px; font-size: 0.98rem; color: #f8fafc; }
-    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .card.verified {
+      border-color: var(--green-border);
+      background: var(--green-bg);
+    }
+    .card.playing-now {
+      box-shadow: 0 0 0 1px var(--accent);
+    }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .spacer { flex: 1; }
-    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
+    .muted { color: var(--muted); font-size: 0.84rem; }
+
+    /* Sticky shared player bar */
+    .player-bar {
+      position: sticky;
+      top: 56px;
+      z-index: 25;
+      background: rgba(19, 28, 49, 0.97);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 9px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      backdrop-filter: blur(8px);
+    }
+    .player-scrubber {
+      flex: 1;
+      min-width: 160px;
+      accent-color: var(--accent);
+      cursor: pointer;
+      padding: 0;
+      border: none;
+      background: transparent;
+    }
+    .player-meta {
+      font-size: 0.82rem;
+      color: var(--muted);
+      max-width: 280px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* Speaker pills */
+    .pill-group { display: inline-flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+    .speaker-pill {
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      cursor: pointer;
+    }
+    .speaker-pill.selected {
+      background: #0369a1;
+      border-color: var(--accent);
+      color: #fff;
+      font-weight: 600;
+    }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      font-size: 0.8rem;
+    }
+
+    /* Mapping bar */
+    .map-grid { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+    .map-item {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      align-items: center;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+    }
+    .sample-preview {
+      font-size: 0.78rem;
+      color: var(--muted);
+      max-width: 240px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* ASR comparison */
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
     @media (max-width: 820px) { .grid-2 { grid-template-columns: 1fr; } }
     .asr-box {
       background: var(--panel-2);
       border: 1px solid var(--border);
-      border-radius: 8px;
+      border-radius: 9px;
       padding: 10px;
       display: flex;
       flex-direction: column;
       gap: 8px;
     }
-    .asr-label { font-size: 0.78rem; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
-    .asr-text { white-space: pre-wrap; min-height: 2.2em; font-size: 0.96rem; }
-    textarea {
+    .asr-box.empty-box { opacity: 0.65; }
+    .asr-label {
+      font-size: 0.79rem;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .asr-text {
+      white-space: pre-wrap;
+      min-height: 2.3em;
+      font-size: 0.98rem;
+      line-height: 1.5;
+      word-break: break-word;
+    }
+    mark.diff {
+      background: var(--diff-bg);
+      border-bottom: 1px solid var(--diff-border);
+      color: #fde68a;
+      border-radius: 3px;
+      padding: 0 2px;
+    }
+
+    textarea.text-editor {
       width: 100%;
-      min-height: 68px;
+      min-height: 76px;
       margin-top: 10px;
       resize: vertical;
-      font-size: 1rem;
-      line-height: 1.5;
+      font-size: 1.03rem;
+      line-height: 1.55;
+      padding: 9px 11px;
     }
-    .chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 4px 10px;
-      border-radius: 999px;
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      font-size: 0.85rem;
-    }
-    .muted { color: var(--muted); font-size: 0.85rem; }
-    audio { height: 34px; width: 280px; max-width: 100%; }
-    .map-grid { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; }
-    .map-item {
+
+    /* Queue strip in Focus mode */
+    .queue-strip {
       display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    .kbd {
+      display: inline-block;
+      padding: 1px 5px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: #cbd5e1;
+      font-size: 0.74rem;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    }
+    .shortcuts-bar {
+      font-size: 0.79rem;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      padding: 8px 12px;
+      background: var(--panel);
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+    }
+    .pagination {
+      display: flex;
+      flex-wrap: wrap;
       gap: 8px;
       align-items: center;
-      background: var(--panel-2);
+      justify-content: space-between;
+      padding: 8px 12px;
+      background: var(--panel);
       border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 8px 10px;
+      border-radius: 10px;
     }
     .toast {
       position: fixed;
-      bottom: 18px;
-      right: 18px;
+      bottom: 16px;
+      right: 16px;
+      z-index: 50;
       background: #0f172a;
       border: 1px solid var(--accent);
       color: var(--text);
-      padding: 9px 14px;
+      padding: 8px 14px;
       border-radius: 8px;
-      font-size: 0.88rem;
+      font-size: 0.86rem;
       opacity: 0;
       pointer-events: none;
-      transition: opacity 0.2s;
+      transition: opacity 0.18s;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
     }
     .toast.show { opacity: 1; }
     .empty {
       text-align: center;
-      padding: 40px 20px;
+      padding: 36px 20px;
       color: var(--muted);
     }
   </style>
@@ -149,61 +360,173 @@
   <header>
     <div class="brand">
       <span>Mother AI — Audio Validator</span>
-      <span id="progressBadge" class="badge">0 / 0 verified</span>
+      <div class="progress-wrap">
+        <div class="progress-bar"><div id="progressFill" class="progress-fill"></div></div>
+        <span id="progressBadge" class="badge">0 / 0 verified</span>
+      </div>
       <span id="saveBadge" class="badge ok">Ready</span>
     </div>
     <div class="controls">
-      <select id="jsonlSelect" title="Select JSONL file"></select>
+      <select id="jsonlSelect" title="Select JSONL file" style="max-width:250px;"></select>
+      <div class="segmented" title="Validation view mode">
+        <button id="modeFocusBtn" type="button" class="active">Focus</button>
+        <button id="modeListBtn" type="button">List</button>
+      </div>
       <select id="speedSelect" title="Playback speed">
         <option value="0.75">0.75x</option>
         <option value="1" selected>1.0x</option>
         <option value="1.25">1.25x</option>
         <option value="1.5">1.5x</option>
+        <option value="2">2.0x</option>
       </select>
-      <button class="primary" onclick="saveAll()">Save Verified JSONL</button>
+      <label class="row" style="gap:5px; font-size:0.82rem; cursor:pointer;" title="Auto-play audio when moving to next segment">
+        <input id="autoPlayCheck" type="checkbox" checked />
+        <span>Auto-play</span>
+      </label>
+      <button id="saveAllBtn" class="primary small" type="button">Save All</button>
     </div>
   </header>
 
   <main>
+    <!-- Filters & Speaker Management -->
     <section class="card">
-      <h2>1. Speakers &amp; Per-Recording Mapping</h2>
       <div class="row">
-        <input id="newSpeakerInput" type="text" placeholder="Create new speaker name (e.g. Appa, Sister)" style="min-width:260px;" />
-        <button onclick="addSpeaker()">+ Add Speaker</button>
-        <span class="spacer"></span>
-        <span id="speakerRoster" class="row"></span>
-      </div>
-      <div class="row" style="margin-top:12px;">
         <label class="muted">Recording:</label>
-        <select id="fileFilter" onchange="onFilterChange()"></select>
-        <label class="muted">Raw speaker:</label>
-        <select id="rawFilter" onchange="renderSegments()">
+        <select id="fileFilter" style="min-width:260px; max-width:420px;"></select>
+        <button id="nextUnverifiedFileBtn" class="small" type="button" title="Jump to next recording with unverified segments">Next Unverified File &rarr;</button>
+
+        <div class="segmented" id="statusTabs">
+          <button type="button" data-status="unverified" class="active">Unverified</button>
+          <button type="button" data-status="all">All</button>
+          <button type="button" data-status="verified">Verified</button>
+        </div>
+
+        <select id="rawFilter" title="Filter by raw diarized speaker">
           <option value="">All raw speakers</option>
         </select>
-        <label class="muted">Status:</label>
-        <select id="statusFilter" onchange="renderSegments()">
-          <option value="all">All</option>
-          <option value="unverified">Unverified</option>
-          <option value="verified">Verified</option>
+        <select id="overlapFilter" title="Filter by overlap flag">
+          <option value="all">All speech</option>
+          <option value="clean">Non-overlapping</option>
+          <option value="overlapping">Overlapping only</option>
         </select>
+        <input id="searchInput" type="search" placeholder="Search text / ID..." style="min-width:165px; flex:1;" />
       </div>
-      <div id="mappingPanel" class="map-grid"></div>
+
+      <div class="row" style="margin-top:10px;">
+        <input id="newSpeakerInput" type="text" placeholder="Add speaker (e.g. Appa, Sister)" style="min-width:210px;" />
+        <button id="addSpeakerBtn" class="small" type="button">+ Add Speaker</button>
+        <span id="speakerRoster" class="row"></span>
+        <span class="spacer"></span>
+        <button id="bulkFillIndicBtn" class="small ghost" type="button" title="Copy Indic text into blank text_original drafts in this recording (keeps verified=false)">Fill blank drafts (Indic)</button>
+        <button id="bulkFillWhisperBtn" class="small ghost" type="button" title="Copy Whisper text into blank text_original drafts in this recording (keeps verified=false)">Fill blank drafts (Whisper)</button>
+      </div>
     </section>
 
+    <!-- Smart Per-Recording Mapping Banner (shown for active recording) -->
+    <section id="mappingCard" class="card" style="display:none;"></section>
+
+    <!-- Missing audio warning -->
     <section id="missingBanner" class="card" style="display:none; border-color:#92400e; background:#451a03;">
       <strong>Missing local WAV audio:</strong>
       <span id="missingList" class="muted" style="color:#fcd34d;"></span>
       <div class="muted" style="margin-top:4px; color:#fde68a;">Place matching WAV files in <code>data/intermediate/pilot_audio/</code> or <code>data/intermediate/normalized_audio/</code>.</div>
     </section>
 
+    <!-- Shared Sticky Audio Player -->
+    <section class="player-bar">
+      <button id="playerPlayBtn" class="primary small" type="button" style="min-width:86px;">Play</button>
+      <button id="playerReplayBtn" class="small" type="button" title="Replay from start (R)">Replay</button>
+      <input id="playerScrubber" class="player-scrubber" type="range" min="0" max="100" value="0" step="0.01" />
+      <span id="playerTime" class="muted" style="min-width:90px; text-align:right; font-variant-numeric:tabular-nums;">0.0s / 0.0s</span>
+      <label class="row" style="gap:4px; font-size:0.8rem; cursor:pointer;">
+        <input id="loopCheck" type="checkbox" />
+        <span>Loop</span>
+      </label>
+      <span id="playerMeta" class="player-meta">Ready to play</span>
+      <audio id="sharedAudio" preload="auto"></audio>
+    </section>
+
+    <!-- Queue / Pagination Bar -->
+    <section id="navBar" class="queue-strip"></section>
+
+    <!-- Active Segment(s) -->
     <section id="segmentsContainer" style="display:grid; gap:12px;"></section>
+
+    <!-- Shortcut Reference -->
+    <section id="shortcutsBar" class="shortcuts-bar">
+      <strong>Shortcuts:</strong>
+      <span><span class="kbd">Space</span> Play/Pause</span>
+      <span><span class="kbd">R</span> Replay</span>
+      <span><span class="kbd">1</span> Whisper &amp; Verify</span>
+      <span><span class="kbd">2</span> Indic &amp; Verify</span>
+      <span><span class="kbd">E</span> Edit Draft</span>
+      <span><span class="kbd">Ctrl+Enter</span> / <span class="kbd">V</span> Verify &amp; Next</span>
+      <span><span class="kbd">S</span> Toggle Speaker</span>
+      <span><span class="kbd">&larr;</span> / <span class="kbd">&rarr;</span> Prev/Next</span>
+    </section>
   </main>
 
   <div id="toast" class="toast"></div>
 
   <script>
-    let STATE = null;
-    let activeAudio = null;
+    const PREFS_KEY = 'mother_ai_validator_prefs_v1';
+    const PAGE_SIZE_LIST = 20;
+    const FOCUS_BATCH_SIZE = 100;
+    const MAX_CLIP_CACHE = 24;
+
+    const appState = {
+      meta: null,
+      summaryMap: new Map(),
+      segments: [],
+      totalMatching: 0,
+      offset: 0,
+      limit: FOCUS_BATCH_SIZE,
+      focusIndex: 0,
+      mode: 'focus', // 'focus' | 'list'
+      statusFilter: 'unverified',
+      selectedFile: '',
+      rawFilter: '',
+      overlapFilter: 'all',
+      searchQuery: '',
+      autoPlay: true,
+      loop: false,
+      speed: 1,
+      activeClipUrl: '',
+      activeClipLabel: '',
+      activeSegId: '',
+      playRequestSeq: 0,
+      sampleCycle: {}, // `${file}::${raw}` -> index
+      mappingExpanded: {}, // file -> bool
+    };
+
+    const clipBlobCache = new Map(); // url -> { blobUrl, pendingPromise }
+    const sharedAudio = document.getElementById('sharedAudio');
+    const playerPlayBtn = document.getElementById('playerPlayBtn');
+    const playerReplayBtn = document.getElementById('playerReplayBtn');
+    const playerScrubber = document.getElementById('playerScrubber');
+    const playerTime = document.getElementById('playerTime');
+    const playerMeta = document.getElementById('playerMeta');
+
+    function loadPrefs() {
+      try {
+        const raw = localStorage.getItem(PREFS_KEY);
+        if (!raw) return;
+        const p = JSON.parse(raw);
+        if (p.mode === 'focus' || p.mode === 'list') appState.mode = p.mode;
+        if (typeof p.autoPlay === 'boolean') appState.autoPlay = p.autoPlay;
+        if (typeof p.speed === 'number') appState.speed = p.speed;
+      } catch {}
+    }
+
+    function savePrefs() {
+      try {
+        localStorage.setItem(PREFS_KEY, JSON.stringify({
+          mode: appState.mode,
+          autoPlay: appState.autoPlay,
+          speed: appState.speed,
+        }));
+      } catch {}
+    }
 
     function showToast(msg) {
       const el = document.getElementById('toast');
@@ -213,12 +536,23 @@
       el._t = setTimeout(() => el.classList.remove('show'), 2200);
     }
 
+    function setSaveStatus(text, cls = 'badge ok') {
+      const badge = document.getElementById('saveBadge');
+      badge.textContent = text;
+      badge.className = cls;
+    }
+
     function escapeHtml(s) {
       return String(s ?? '')
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function clipUrlFor(seg, pad = 0.25) {
+      return `/api/audio-clip?file=${encodeURIComponent(seg.source_file)}&start=${seg.start}&end=${seg.end}&pad=${pad}`;
     }
 
     async function api(url, opts = {}) {
@@ -233,66 +567,365 @@
       return res.json();
     }
 
-    async function loadState() {
-      STATE = await api('/api/state');
-      renderHeader();
-      renderRoster();
-      renderFilters();
-      renderMissingAudio();
-      renderMappingPanel();
-      renderSegments();
+    /* ---------------- Clip Blob Cache & Preloading ---------------- */
+
+    function evictOldestClipIfNeeded() {
+      while (clipBlobCache.size >= MAX_CLIP_CACHE) {
+        const oldestKey = clipBlobCache.keys().next().value;
+        const entry = clipBlobCache.get(oldestKey);
+        clipBlobCache.delete(oldestKey);
+        if (entry && entry.blobUrl) {
+          URL.revokeObjectURL(entry.blobUrl);
+        }
+      }
     }
 
+    function clearClipCache() {
+      for (const entry of clipBlobCache.values()) {
+        if (entry && entry.blobUrl) URL.revokeObjectURL(entry.blobUrl);
+      }
+      clipBlobCache.clear();
+    }
+
+    async function ensureClipBlobUrl(url) {
+      const existing = clipBlobCache.get(url);
+      if (existing) {
+        // LRU bump
+        clipBlobCache.delete(url);
+        clipBlobCache.set(url, existing);
+        if (existing.blobUrl) return existing.blobUrl;
+        if (existing.pendingPromise) return existing.pendingPromise;
+      }
+
+      evictOldestClipIfNeeded();
+      const entry = { blobUrl: null, pendingPromise: null };
+      entry.pendingPromise = (async () => {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`Audio HTTP ${res.status}`);
+        const blob = await res.blob();
+        const blobUrl = URL.createObjectURL(blob);
+        entry.blobUrl = blobUrl;
+        entry.pendingPromise = null;
+        return blobUrl;
+      })().catch(err => {
+        clipBlobCache.delete(url);
+        throw err;
+      });
+      clipBlobCache.set(url, entry);
+      return entry.pendingPromise;
+    }
+
+    function prefetchAround(index) {
+      for (let step = 1; step <= 3; step++) {
+        const seg = appState.segments[index + step];
+        if (!seg) break;
+        const summary = appState.summaryMap.get(seg.source_file);
+        if (summary && !summary.has_audio) continue;
+        ensureClipBlobUrl(clipUrlFor(seg)).catch(() => {});
+      }
+    }
+
+    function applyPlaybackSpeed() {
+      const speed = parseFloat(appState.speed || 1);
+      sharedAudio.defaultPlaybackRate = speed;
+      sharedAudio.playbackRate = speed;
+    }
+
+    async function playClip(url, label = '', segId = '') {
+      const seq = ++appState.playRequestSeq;
+      appState.activeClipUrl = url;
+      appState.activeClipLabel = label;
+      appState.activeSegId = segId;
+      playerMeta.textContent = label || 'Loading clip...';
+      highlightPlayingCard();
+
+      try {
+        const blobUrl = await ensureClipBlobUrl(url);
+        if (seq !== appState.playRequestSeq) return;
+        if (sharedAudio.src !== blobUrl) {
+          sharedAudio.src = blobUrl;
+        } else {
+          sharedAudio.currentTime = 0;
+        }
+        applyPlaybackSpeed();
+        sharedAudio.loop = appState.loop;
+        await sharedAudio.play();
+        applyPlaybackSpeed();
+      } catch (err) {
+        if (seq === appState.playRequestSeq) {
+          showToast('Audio error: ' + err.message);
+        }
+      }
+    }
+
+    function togglePlayPause() {
+      const seg = currentFocusSegment();
+      if (!sharedAudio.src && seg) {
+        playSegment(seg);
+        return;
+      }
+      if (sharedAudio.paused) {
+        applyPlaybackSpeed();
+        sharedAudio.play().catch(err => showToast('Play error: ' + err.message));
+      } else {
+        sharedAudio.pause();
+      }
+    }
+
+    function replayActiveClip() {
+      const seg = currentFocusSegment();
+      if (!sharedAudio.src && seg) {
+        playSegment(seg);
+        return;
+      }
+      sharedAudio.currentTime = 0;
+      applyPlaybackSpeed();
+      sharedAudio.play().catch(err => showToast('Play error: ' + err.message));
+    }
+
+    function playSegment(seg) {
+      if (!seg) return;
+      const summary = appState.summaryMap.get(seg.source_file);
+      if (summary && !summary.has_audio) {
+        showToast(`Missing local WAV file: ${seg.source_file}`);
+        return;
+      }
+      const url = clipUrlFor(seg);
+      const dur = (seg.end - seg.start).toFixed(1);
+      playClip(url, `${seg.segment_id} (${dur}s)`, seg.segment_id);
+    }
+
+    function highlightPlayingCard() {
+      document.querySelectorAll('[data-seg-card]').forEach(el => {
+        el.classList.toggle('playing-now', el.dataset.segCard === appState.activeSegId && !sharedAudio.paused);
+      });
+    }
+
+    sharedAudio.addEventListener('play', () => {
+      applyPlaybackSpeed();
+      playerPlayBtn.textContent = 'Pause';
+      highlightPlayingCard();
+    });
+    sharedAudio.addEventListener('pause', () => {
+      playerPlayBtn.textContent = 'Play';
+      highlightPlayingCard();
+    });
+    sharedAudio.addEventListener('ended', () => {
+      playerPlayBtn.textContent = 'Play';
+      highlightPlayingCard();
+    });
+    sharedAudio.addEventListener('loadedmetadata', () => {
+      applyPlaybackSpeed();
+      const d = Number.isFinite(sharedAudio.duration) ? sharedAudio.duration : 0;
+      playerScrubber.max = String(d || 1);
+      playerTime.textContent = `0.0s / ${d.toFixed(1)}s`;
+    });
+    sharedAudio.addEventListener('timeupdate', () => {
+      const d = Number.isFinite(sharedAudio.duration) ? sharedAudio.duration : 0;
+      const c = sharedAudio.currentTime || 0;
+      if (d > 0) {
+        playerScrubber.max = String(d);
+        playerScrubber.value = String(c);
+      }
+      playerTime.textContent = `${c.toFixed(1)}s / ${d.toFixed(1)}s`;
+    });
+    playerScrubber.addEventListener('input', () => {
+      if (Number.isFinite(sharedAudio.duration)) {
+        sharedAudio.currentTime = parseFloat(playerScrubber.value);
+      }
+    });
+    playerPlayBtn.addEventListener('click', togglePlayPause);
+    playerReplayBtn.addEventListener('click', replayActiveClip);
+
+    /* ---------------- Word Diff Helper ---------------- */
+
+    function renderAsrDiffHtml(primary, other) {
+      const p = String(primary || '').trim();
+      const o = String(other || '').trim();
+      if (!p) return '<span class="muted">(empty)</span>';
+      if (!o || p === o) return escapeHtml(p);
+
+      const a = p.split(/\s+/);
+      const b = o.split(/\s+/);
+      if (a.length * b.length > 1600) {
+        return escapeHtml(p);
+      }
+      const m = a.length;
+      const n = b.length;
+      const dp = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
+      for (let i = m - 1; i >= 0; i--) {
+        for (let j = n - 1; j >= 0; j--) {
+          if (a[i] === b[j]) dp[i][j] = dp[i + 1][j + 1] + 1;
+          else dp[i][j] = Math.max(dp[i + 1][j], dp[i][j + 1]);
+        }
+      }
+      const matchedA = new Uint8Array(m);
+      let i = 0, j = 0;
+      while (i < m && j < n) {
+        if (a[i] === b[j]) {
+          matchedA[i] = 1;
+          i++; j++;
+        } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+          i++;
+        } else {
+          j++;
+        }
+      }
+      return a.map((tok, idx) => {
+        const safe = escapeHtml(tok);
+        return matchedA[idx] ? safe : `<mark class="diff">${safe}</mark>`;
+      }).join(' ');
+    }
+
+    /* ---------------- Bootstrap & Segment Loading ---------------- */
+
+    async function loadBootstrap({ reloadSegments = true } = {}) {
+      appState.meta = await api('/api/bootstrap');
+      appState.summaryMap = new Map();
+      for (const s of (appState.meta.file_summaries || [])) {
+        appState.summaryMap.set(s.source_file, s);
+      }
+
+      if (appState.meta.total > 0 && appState.meta.verified_count >= appState.meta.total && appState.statusFilter === 'unverified') {
+        appState.statusFilter = 'all';
+      }
+
+      renderHeader();
+      renderFilters();
+      renderRoster();
+      renderMissingAudio();
+
+      if (reloadSegments) {
+        await fetchSegments({ resetIndex: true, autoPlayFirst: false });
+      } else {
+        renderMappingCard();
+        renderActiveView();
+      }
+    }
+
+    async function fetchSegments({ resetIndex = true, autoPlayFirst = false } = {}) {
+      const limit = appState.mode === 'focus' ? FOCUS_BATCH_SIZE : PAGE_SIZE_LIST;
+      appState.limit = limit;
+      if (resetIndex) {
+        appState.offset = 0;
+        appState.focusIndex = 0;
+      }
+
+      const params = new URLSearchParams({
+        file: appState.selectedFile,
+        raw_speaker: appState.rawFilter,
+        status: appState.statusFilter,
+        overlapping: appState.overlapFilter,
+        q: appState.searchQuery,
+        offset: String(appState.offset),
+        limit: String(limit),
+      });
+
+      const data = await api(`/api/segments?${params.toString()}`);
+      appState.segments = data.items || [];
+      appState.totalMatching = data.total_matching || 0;
+      if (appState.focusIndex >= appState.segments.length) {
+        appState.focusIndex = Math.max(0, appState.segments.length - 1);
+      }
+
+      renderMappingCard();
+      renderActiveView();
+
+      if (appState.mode === 'focus') {
+        prefetchAround(appState.focusIndex);
+        if (autoPlayFirst && appState.autoPlay && currentFocusSegment()) {
+          playSegment(currentFocusSegment());
+        }
+      }
+    }
+
+    function currentFocusSegment() {
+      if (appState.mode !== 'focus') return null;
+      return appState.segments[appState.focusIndex] || null;
+    }
+
+    function activeMappingFile() {
+      if (appState.selectedFile) return appState.selectedFile;
+      const seg = currentFocusSegment();
+      return seg ? seg.source_file : '';
+    }
+
+    /* ---------------- Rendering Controls & Header ---------------- */
+
     function renderHeader() {
-      document.getElementById('progressBadge').textContent =
-        `${STATE.verified_count} / ${STATE.total} verified`;
+      const { verified_count, total, available_jsonls, jsonl_path } = appState.meta;
+      const pct = total > 0 ? Math.round((verified_count / total) * 100) : 0;
+      document.getElementById('progressBadge').textContent = `${verified_count} / ${total} verified (${pct}%)`;
+      document.getElementById('progressFill').style.width = `${pct}%`;
+
       const sel = document.getElementById('jsonlSelect');
       sel.innerHTML = '';
-      if (!STATE.available_jsonls.length) {
+      if (!available_jsonls.length) {
         const opt = document.createElement('option');
         opt.textContent = 'No JSONL found';
         sel.appendChild(opt);
       } else {
-        for (const p of STATE.available_jsonls) {
+        for (const p of available_jsonls) {
           const opt = document.createElement('option');
           opt.value = p;
           opt.textContent = p;
-          if (p === STATE.jsonl_path) opt.selected = true;
+          if (p === jsonl_path) opt.selected = true;
           sel.appendChild(opt);
         }
       }
-      sel.onchange = async () => {
-        await api('/api/select-jsonl', { method: 'POST', body: JSON.stringify({ path: sel.value }) });
-        await loadState();
-        showToast('Loaded ' + sel.value);
-      };
-    }
 
-    function renderRoster() {
-      const el = document.getElementById('speakerRoster');
-      el.innerHTML = STATE.speakers.map(s => `<span class="chip">${escapeHtml(s)}</span>`).join('');
+      document.getElementById('modeFocusBtn').classList.toggle('active', appState.mode === 'focus');
+      document.getElementById('modeListBtn').classList.toggle('active', appState.mode === 'list');
+      document.getElementById('speedSelect').value = String(appState.speed);
+      document.getElementById('autoPlayCheck').checked = appState.autoPlay;
     }
 
     function renderFilters() {
       const fSel = document.getElementById('fileFilter');
-      const prev = fSel.value;
+      const prev = appState.selectedFile;
       fSel.innerHTML = '';
-      for (const f of STATE.files) {
+
+      const allLeft = Math.max(0, (appState.meta.total || 0) - (appState.meta.verified_count || 0));
+      const allOpt = document.createElement('option');
+      allOpt.value = '';
+      allOpt.textContent = `All recordings (${allLeft} unverified / ${appState.meta.total} total)`;
+      if (prev === '') allOpt.selected = true;
+      fSel.appendChild(allOpt);
+
+      for (const s of (appState.meta.file_summaries || [])) {
         const opt = document.createElement('option');
-        opt.value = f;
-        opt.textContent = f;
-        if (f === prev) opt.selected = true;
+        opt.value = s.source_file;
+        const icon = s.verified >= s.total ? 'OK' : (s.is_mapped ? 'mapped' : 'unmapped');
+        opt.textContent = `${s.source_file} (${s.verified}/${s.total} • ${icon})`;
+        if (s.source_file === prev) opt.selected = true;
         fSel.appendChild(opt);
       }
+      if (prev && !appState.summaryMap.has(prev)) {
+        appState.selectedFile = '';
+        fSel.value = '';
+      }
+
+      document.querySelectorAll('#statusTabs button').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.status === appState.statusFilter);
+      });
       refreshRawFilter();
     }
 
     function refreshRawFilter() {
-      const f = document.getElementById('fileFilter').value;
       const rSel = document.getElementById('rawFilter');
-      const prev = rSel.value;
+      const prev = appState.rawFilter;
       rSel.innerHTML = '<option value="">All raw speakers</option>';
-      for (const raw of (STATE.raw_speakers_by_file[f] || [])) {
+      let raws = [];
+      if (appState.selectedFile && appState.summaryMap.has(appState.selectedFile)) {
+        raws = appState.summaryMap.get(appState.selectedFile).raw_speakers || [];
+      } else {
+        const uniq = new Set();
+        for (const s of (appState.meta.file_summaries || [])) {
+          for (const r of (s.raw_speakers || [])) uniq.add(r);
+        }
+        raws = Array.from(uniq).sort();
+      }
+      for (const raw of raws) {
         const opt = document.createElement('option');
         opt.value = raw;
         opt.textContent = raw;
@@ -301,66 +934,468 @@
       }
     }
 
-    function onFilterChange() {
-      refreshRawFilter();
-      renderMappingPanel();
-      renderSegments();
+    function renderRoster() {
+      const el = document.getElementById('speakerRoster');
+      el.innerHTML = (appState.meta.speakers || []).map(s => `<span class="chip">${escapeHtml(s)}</span>`).join('');
     }
 
     function renderMissingAudio() {
       const banner = document.getElementById('missingBanner');
-      if (STATE.missing_audio && STATE.missing_audio.length) {
+      const missing = appState.meta.missing_audio || [];
+      if (missing.length) {
         banner.style.display = 'block';
-        document.getElementById('missingList').textContent = STATE.missing_audio.join(', ');
+        document.getElementById('missingList').textContent = missing.join(', ');
       } else {
         banner.style.display = 'none';
       }
     }
 
-    function renderMappingPanel() {
-      const panel = document.getElementById('mappingPanel');
-      const file = document.getElementById('fileFilter').value;
-      if (!file) {
-        panel.innerHTML = '<span class="muted">Load a JSONL file from Kaggle or Colab to map speakers.</span>';
+    /* ---------------- Smart Speaker Mapping Card ---------------- */
+
+    function renderMappingCard() {
+      const card = document.getElementById('mappingCard');
+      const file = activeMappingFile();
+      if (!file || !appState.summaryMap.has(file)) {
+        card.style.display = 'none';
         return;
       }
-      const raws = STATE.raw_speakers_by_file[file] || [];
-      const currentMap = STATE.mappings[file] || {};
-      panel.innerHTML = raws.map(raw => {
+      const summary = appState.summaryMap.get(file);
+      const raws = summary.raw_speakers || [];
+      if (!raws.length) {
+        card.style.display = 'none';
+        return;
+      }
+
+      card.style.display = 'block';
+      const currentMap = appState.meta.mappings[file] || {};
+      const isMapped = summary.is_mapped;
+      const expanded = appState.mappingExpanded[file] ?? !isMapped;
+
+      const twoRaws = raws.length === 2;
+      const hasMotherSon = appState.meta.speakers.includes('mother') && appState.meta.speakers.includes('son');
+
+      const summaryPills = raws.map(r => {
+        const target = currentMap[r] || 'unassigned';
+        return `<span class="chip"><strong>${escapeHtml(r)}</strong> &rarr; ${escapeHtml(target)}</span>`;
+      }).join('');
+
+      let presetsHtml = '';
+      if (twoRaws && hasMotherSon) {
+        const r0 = raws[0], r1 = raws[1];
+        const s0 = r0.replace('SPEAKER_', '');
+        const s1 = r1.replace('SPEAKER_', '');
+        presetsHtml = `
+          <button class="small success" type="button" data-map-preset="ms" data-file="${escapeHtml(file)}">${escapeHtml(s0)}=mother &middot; ${escapeHtml(s1)}=son</button>
+          <button class="small primary" type="button" data-map-preset="sm" data-file="${escapeHtml(file)}">${escapeHtml(s0)}=son &middot; ${escapeHtml(s1)}=mother</button>
+        `;
+      }
+      if (twoRaws && (currentMap[raws[0]] || currentMap[raws[1]])) {
+        presetsHtml += `<button class="small" type="button" data-action="swap-mapping" data-file="${escapeHtml(file)}">Swap</button>`;
+      }
+
+      if (!expanded) {
+        card.innerHTML = `
+          <div class="row">
+            <span class="muted">Speakers for <strong>${escapeHtml(file)}</strong>:</span>
+            ${summaryPills}
+            <span class="spacer"></span>
+            ${presetsHtml}
+            <button class="small ghost" type="button" data-action="toggle-map-expand" data-file="${escapeHtml(file)}">Edit Mapping</button>
+          </div>
+        `;
+        return;
+      }
+
+      const itemsHtml = raws.map(raw => {
         const selected = currentMap[raw] || '';
-        const options = ['<option value="">-- assign name --</option>']
-          .concat(STATE.speakers.map(sp =>
+        const options = ['<option value="">-- assign --</option>']
+          .concat(appState.meta.speakers.map(sp =>
             `<option value="${escapeHtml(sp)}" ${sp === selected ? 'selected' : ''}>${escapeHtml(sp)}</option>`
           )).join('');
+        const samples = (summary.samples && summary.samples[raw]) || [];
+        const cycleKey = `${file}::${raw}`;
+        const sampleIdx = (appState.sampleCycle[cycleKey] || 0) % Math.max(1, samples.length);
+        const sample = samples[sampleIdx];
+        const sampleBtnText = samples.length > 1
+          ? `Play sample (${sampleIdx + 1}/${samples.length})`
+          : 'Play sample';
+        const previewText = sample && sample.preview ? `"${sample.preview}"` : 'No transcript preview';
+
         return `
           <div class="map-item">
             <strong>${escapeHtml(raw)}</strong>
             <span class="muted">&rarr;</span>
-            <select data-raw="${escapeHtml(raw)}">${options}</select>
-            <button class="small" onclick="playSample('${escapeHtml(file)}', '${escapeHtml(raw)}')">Play sample</button>
+            <select data-map-raw="${escapeHtml(raw)}">${options}</select>
+            <button class="small" type="button" data-action="play-sample" data-file="${escapeHtml(file)}" data-raw="${escapeHtml(raw)}" ${sample ? '' : 'disabled'}>${escapeHtml(sampleBtnText)}</button>
+            <span class="sample-preview" title="${escapeHtml(previewText)}">${escapeHtml(previewText)}</span>
           </div>
         `;
-      }).join('') + (raws.length ? `<button class="primary small" onclick="applyMapping('${escapeHtml(file)}')">Apply Mapping to Recording</button>` : '');
+      }).join('');
+
+      card.innerHTML = `
+        <div class="row">
+          <strong>Map Speakers: ${escapeHtml(file)}</strong>
+          <span class="badge">${summary.verified}/${summary.total} verified</span>
+          <span class="spacer"></span>
+          ${presetsHtml}
+          <button class="small primary" type="button" data-action="apply-mapping" data-file="${escapeHtml(file)}">Apply Mapping</button>
+          ${isMapped ? `<button class="small ghost" type="button" data-action="toggle-map-expand" data-file="${escapeHtml(file)}">Collapse</button>` : ''}
+        </div>
+        <div class="map-grid">${itemsHtml}</div>
+      `;
     }
 
-    function playUrl(url, audioEl) {
-      if (activeAudio && activeAudio !== audioEl) {
-        activeAudio.pause();
+    /* ---------------- Segment Cards (Focus & List) ---------------- */
+
+    function buildSpeakerControlsHtml(seg) {
+      const speakers = appState.meta.speakers || [];
+      if (speakers.length <= 6) {
+        const pills = speakers.map(sp => {
+          const active = sp === seg.speaker ? 'selected' : '';
+          return `<button type="button" class="speaker-pill ${active}" data-action="set-speaker" data-seg-id="${escapeHtml(seg.segment_id)}" data-speaker="${escapeHtml(sp)}">${escapeHtml(sp)}</button>`;
+        }).join('');
+        const clearBtn = seg.speaker
+          ? `<button type="button" class="speaker-pill" data-action="set-speaker" data-seg-id="${escapeHtml(seg.segment_id)}" data-speaker="" title="Clear speaker">&times;</button>`
+          : '';
+        return `<div class="pill-group">${pills}${clearBtn}</div>`;
       }
-      const speed = parseFloat(document.getElementById('speedSelect').value || '1');
-      audioEl.src = url;
-      audioEl.playbackRate = speed;
-      audioEl.play().catch(err => showToast('Playback error: ' + err.message));
-      activeAudio = audioEl;
+      const spOpts = ['<option value="">-- unassigned --</option>']
+        .concat(speakers.map(sp =>
+          `<option value="${escapeHtml(sp)}" ${sp === seg.speaker ? 'selected' : ''}>${escapeHtml(sp)}</option>`
+        )).join('');
+      return `<select data-action="speaker-select" data-seg-id="${escapeHtml(seg.segment_id)}">${spOpts}</select>`;
     }
 
-    function playSample(file, raw) {
-      const seg = STATE.segments.find(r => r.source_file === file && r.speaker_raw === raw);
-      if (!seg) return showToast('No sample segment found');
-      const url = `/api/audio-clip?file=${encodeURIComponent(file)}&start=${seg.start}&end=${Math.min(seg.end, seg.start + 6)}&pad=0.2`;
-      const tmp = new Audio();
-      playUrl(url, tmp);
-      showToast(`Playing sample of ${raw} (${seg.start}s–${seg.end}s)`);
+    function buildSegmentCardHtml(seg, { isFocus = false } = {}) {
+      const dur = ((seg.end || 0) - (seg.start || 0)).toFixed(2);
+      const wText = (seg.whisper_text || '').trim();
+      const iText = (seg.indic_text || '').trim();
+      const identical = Boolean(wText && iText && wText === iText);
+      const hasOverlap = Boolean(seg.overlapping);
+      const isPlaying = appState.activeSegId === seg.segment_id && !sharedAudio.paused;
+
+      const wBody = wText ? renderAsrDiffHtml(wText, iText) : '<span class="muted">(empty — Whisper skipped)</span>';
+      const iBody = iText ? renderAsrDiffHtml(iText, wText) : '<span class="muted">(empty)</span>';
+
+      const wStatusBadge = identical
+        ? '<span class="badge ok">Match</span>'
+        : (!wText ? '<span class="badge">Empty</span>' : '');
+      const iStatusBadge = identical
+        ? '<span class="badge ok">Match</span>'
+        : (iText && !wText ? '<span class="badge info">Indic-only</span>' : '');
+
+      const verifyLabel = seg.verified ? 'Verified' : (isFocus ? 'Verify & Next' : 'Verify');
+      const verifyBtnClass = seg.verified ? 'success small' : 'primary small';
+      const wQuickLabel = isFocus ? '&check; Whisper &amp; Next [1]' : '&check; Use Whisper';
+      const iQuickLabel = isFocus ? '&check; Indic &amp; Next [2]' : '&check; Use Indic';
+      const indicOnlyMode = !wText && Boolean(iText);
+
+      const whisperBoxHtml = `
+            <div class="asr-box ${wText ? '' : 'empty-box'}">
+              <div class="asr-label">
+                <span>faster-whisper ${wStatusBadge}</span>
+                <div class="row" style="gap:5px;">
+                  <button class="small" type="button" data-action="copy-text" data-seg-id="${escapeHtml(seg.segment_id)}" data-field="whisper_text" ${wText ? '' : 'disabled'}>Copy</button>
+                  <button class="small primary" type="button" data-action="use-and-verify" data-seg-id="${escapeHtml(seg.segment_id)}" data-field="whisper_text" ${wText ? '' : 'disabled'}>&check; Use &amp; Verify</button>
+                </div>
+              </div>
+              <div class="asr-text">${wBody}</div>
+            </div>`;
+      const indicBoxHtml = `
+            <div class="asr-box ${iText ? '' : 'empty-box'}">
+              <div class="asr-label">
+                <span>AI4Bharat IndicConformer ${iStatusBadge}</span>
+                <div class="row" style="gap:5px;">
+                  <button class="small" type="button" data-action="copy-text" data-seg-id="${escapeHtml(seg.segment_id)}" data-field="indic_text" ${iText ? '' : 'disabled'}>Copy</button>
+                  <button class="small success" type="button" data-action="use-and-verify" data-seg-id="${escapeHtml(seg.segment_id)}" data-field="indic_text" ${iText ? '' : 'disabled'}>&check; Use &amp; Verify</button>
+                </div>
+              </div>
+              <div class="asr-text">${iBody}</div>
+            </div>`;
+
+      return `
+        <article class="card ${seg.verified ? 'verified' : ''} ${isPlaying ? 'playing-now' : ''}" data-seg-card="${escapeHtml(seg.segment_id)}">
+          <div class="row">
+            <strong>${escapeHtml(seg.segment_id)}</strong>
+            <span class="badge">${escapeHtml(seg.source_file)}</span>
+            <span class="badge">${seg.start}s &ndash; ${seg.end}s (${dur}s)</span>
+            <span class="badge">${escapeHtml(seg.speaker_raw || 'unknown')}</span>
+            <span class="badge">${escapeHtml(seg.detected_language || '?')}</span>
+            ${hasOverlap ? '<span class="badge warn">Overlapping</span>' : ''}
+            <span class="spacer"></span>
+            ${buildSpeakerControlsHtml(seg)}
+            <label class="row" style="gap:5px; cursor:pointer;">
+              <input type="checkbox" data-action="toggle-verified" data-seg-id="${escapeHtml(seg.segment_id)}" ${seg.verified ? 'checked' : ''} />
+              <span>Verified</span>
+            </label>
+          </div>
+
+          <div class="row" style="margin-top:9px;">
+            <button class="primary small" type="button" data-action="play-seg" data-seg-id="${escapeHtml(seg.segment_id)}">Play (${dur}s)</button>
+            ${!indicOnlyMode ? `<button class="small" type="button" data-action="use-and-verify" data-seg-id="${escapeHtml(seg.segment_id)}" data-field="whisper_text" ${wText ? '' : 'disabled'}>${wQuickLabel}</button>` : ''}
+            <button class="small success" type="button" data-action="use-and-verify" data-seg-id="${escapeHtml(seg.segment_id)}" data-field="indic_text" ${iText ? '' : 'disabled'}>${iQuickLabel}</button>
+            <button class="small ghost" type="button" data-action="edit-draft" data-seg-id="${escapeHtml(seg.segment_id)}">Edit Draft${isFocus ? ' [E]' : ''}</button>
+            <span class="spacer"></span>
+            <button class="${verifyBtnClass}" type="button" data-action="verify-and-next" data-seg-id="${escapeHtml(seg.segment_id)}">${verifyLabel}</button>
+            ${isFocus ? `<button class="small ghost" type="button" data-action="focus-next">Skip &rarr;</button>` : ''}
+          </div>
+
+          <div class="${indicOnlyMode ? '' : 'grid-2'}" style="${indicOnlyMode ? 'margin-top:10px;' : ''}">
+            ${indicOnlyMode ? indicBoxHtml : (whisperBoxHtml + indicBoxHtml)}
+          </div>
+
+          <textarea class="text-editor"
+            data-seg-editor="${escapeHtml(seg.segment_id)}"
+            data-saved-value="${escapeHtml(seg.text_original || '')}"
+            placeholder="Verified text_original (keep Tamil in Tamil, English in English). Press Ctrl+Enter to Verify & Next."
+          >${escapeHtml(seg.text_original || '')}</textarea>
+        </article>
+      `;
+    }
+
+    function renderActiveView() {
+      const nav = document.getElementById('navBar');
+      const container = document.getElementById('segmentsContainer');
+      document.getElementById('shortcutsBar').style.display = appState.mode === 'focus' ? 'flex' : 'none';
+
+      if (!appState.segments.length) {
+        nav.innerHTML = `<span class="muted">0 matching segments</span>`;
+        const hasMoreFiles = (appState.meta.file_summaries || []).some(s => s.unverified > 0);
+        const helperButtons = [
+          appState.statusFilter === 'unverified'
+            ? `<button class="small primary" type="button" data-action="show-all-status">Show All Segments</button>`
+            : '',
+          hasMoreFiles
+            ? `<button class="small success" type="button" data-action="jump-next-file">Jump to Next Unverified Recording &rarr;</button>`
+            : '',
+        ].filter(Boolean).join(' ');
+        container.innerHTML = `
+          <div class="card empty">
+            <div>No segments match the current filter.</div>
+            ${helperButtons ? `<div class="row" style="justify-content:center; margin-top:12px;">${helperButtons}</div>` : ''}
+          </div>
+        `;
+        return;
+      }
+
+      if (appState.mode === 'focus') {
+        const globalPos = appState.offset + appState.focusIndex + 1;
+        const seg = currentFocusSegment();
+        const atFirst = appState.offset === 0 && appState.focusIndex === 0;
+        const atLast = appState.offset + appState.focusIndex + 1 >= appState.totalMatching;
+        nav.innerHTML = `
+          <div class="row">
+            <button class="small" type="button" data-action="focus-prev" ${atFirst ? 'disabled' : ''}>&larr; Prev</button>
+            <strong>Segment ${globalPos} of ${appState.totalMatching}</strong>
+            <span class="badge">${escapeHtml(seg.source_file)}</span>
+            <button class="small" type="button" data-action="focus-next" ${atLast ? 'disabled' : ''}>Next &rarr;</button>
+          </div>
+          <div class="row">
+            <span class="muted">Click <span class="kbd">1</span> Whisper or <span class="kbd">2</span> Indic to verify &amp; advance</span>
+          </div>
+        `;
+        container.innerHTML = buildSegmentCardHtml(seg, { isFocus: true });
+      } else {
+        const start = appState.offset + 1;
+        const end = appState.offset + appState.segments.length;
+        const totalPages = Math.max(1, Math.ceil(appState.totalMatching / PAGE_SIZE_LIST));
+        const curPage = Math.floor(appState.offset / PAGE_SIZE_LIST) + 1;
+        nav.innerHTML = `
+          <div class="row">
+            <button class="small" type="button" data-action="page-prev" ${appState.offset <= 0 ? 'disabled' : ''}>&larr; Prev Page</button>
+            <span>Showing <strong>${start}&ndash;${end}</strong> of <strong>${appState.totalMatching}</strong> (Page ${curPage} / ${totalPages})</span>
+            <button class="small" type="button" data-action="page-next" ${end >= appState.totalMatching ? 'disabled' : ''}>Next Page &rarr;</button>
+          </div>
+          <span class="muted">Page size: ${PAGE_SIZE_LIST}</span>
+        `;
+        container.innerHTML = appState.segments.map(seg => buildSegmentCardHtml(seg, { isFocus: false })).join('');
+      }
+    }
+
+    /* ---------------- Segment Mutations (Optimistic & Fast) ---------------- */
+
+    function updateSummaryCountsOnSegmentChange(seg, wasVerified, isVerified) {
+      if (wasVerified === isVerified) return;
+      const delta = isVerified ? 1 : -1;
+      appState.meta.verified_count = Math.max(0, (appState.meta.verified_count || 0) + delta);
+      const summary = appState.summaryMap.get(seg.source_file);
+      if (summary) {
+        summary.verified = Math.max(0, (summary.verified || 0) + delta);
+        summary.unverified = Math.max(0, summary.total - summary.verified);
+      }
+    }
+
+    function applyLocalSegmentPatch(seg, patch) {
+      const wasVerified = Boolean(seg.verified);
+      if (patch.speaker !== undefined) seg.speaker = patch.speaker;
+      if (patch.text_original !== undefined) seg.text_original = patch.text_original;
+      if (patch.verified !== undefined) seg.verified = Boolean(patch.verified);
+      const isVerified = Boolean(seg.verified);
+      updateSummaryCountsOnSegmentChange(seg, wasVerified, isVerified);
+    }
+
+    function syncSegmentCardDom(seg) {
+      const card = document.querySelector(`[data-seg-card="${CSS.escape(seg.segment_id)}"]`);
+      if (!card) return;
+      card.classList.toggle('verified', Boolean(seg.verified));
+      const chk = card.querySelector('input[data-action="toggle-verified"]');
+      if (chk) chk.checked = Boolean(seg.verified);
+      const ta = card.querySelector('textarea[data-seg-editor]');
+      if (ta) {
+        ta.value = seg.text_original || '';
+        ta.dataset.savedValue = seg.text_original || '';
+      }
+      card.querySelectorAll('[data-action="set-speaker"]').forEach(btn => {
+        btn.classList.toggle('selected', btn.dataset.speaker === (seg.speaker || ''));
+      });
+      const sel = card.querySelector('select[data-action="speaker-select"]');
+      if (sel) sel.value = seg.speaker || '';
+    }
+
+    let pendingSaves = 0;
+
+    async function patchSegment(segId, patch, { advanceAfter = false } = {}) {
+      const seg = appState.segments.find(r => r.segment_id === segId);
+      if (!seg) return;
+
+      // Skip network write if nothing actually changed
+      let hasDiff = false;
+      if (patch.speaker !== undefined && (seg.speaker || '') !== patch.speaker) hasDiff = true;
+      if (patch.text_original !== undefined && (seg.text_original || '') !== patch.text_original) hasDiff = true;
+      if (patch.verified !== undefined && Boolean(seg.verified) !== Boolean(patch.verified)) hasDiff = true;
+
+      if (hasDiff) {
+        applyLocalSegmentPatch(seg, patch);
+        syncSegmentCardDom(seg);
+        renderHeader();
+
+        pendingSaves++;
+        setSaveStatus('Saving...', 'badge warn');
+        api('/api/segment', {
+          method: 'POST',
+          body: JSON.stringify({ segment_id: segId, ...patch }),
+        }).then(res => {
+          Object.assign(seg, res.segment);
+          appState.meta.verified_count = res.verified_count;
+          const s = appState.summaryMap.get(seg.source_file);
+          if (s && typeof res.file_verified_count === 'number') {
+            s.verified = res.file_verified_count;
+            s.unverified = Math.max(0, s.total - s.verified);
+          }
+          renderHeader();
+        }).catch(err => {
+          setSaveStatus('Save Error', 'badge warn');
+          showToast('Save failed: ' + err.message);
+        }).finally(() => {
+          pendingSaves = Math.max(0, pendingSaves - 1);
+          if (pendingSaves === 0) setSaveStatus('Saved', 'badge ok');
+        });
+      }
+
+      if (advanceAfter && appState.mode === 'focus') {
+        await moveFocus(1);
+      }
+    }
+
+    function countStillMatchingInSlice() {
+      if (appState.statusFilter === 'unverified') {
+        return appState.segments.filter(s => !s.verified).length;
+      }
+      if (appState.statusFilter === 'verified') {
+        return appState.segments.filter(s => Boolean(s.verified)).length;
+      }
+      return appState.segments.length;
+    }
+
+    async function moveFocus(delta) {
+      const nextIdx = appState.focusIndex + delta;
+      if (nextIdx >= 0 && nextIdx < appState.segments.length) {
+        appState.focusIndex = nextIdx;
+        renderMappingCard();
+        renderActiveView();
+        prefetchAround(appState.focusIndex);
+        if (appState.autoPlay && currentFocusSegment()) {
+          playSegment(currentFocusSegment());
+        }
+        return;
+      }
+
+      // Cross page boundary if more items exist
+      if (delta > 0) {
+        const remainingAhead = (appState.offset + appState.segments.length) < appState.totalMatching;
+        const stillInSlice = countStillMatchingInSlice();
+        if (remainingAhead || (appState.statusFilter === 'unverified' && appState.segments.length > 0 && stillInSlice === 0)) {
+          appState.offset = appState.offset + stillInSlice;
+          appState.focusIndex = 0;
+          await fetchSegments({ resetIndex: false, autoPlayFirst: true });
+          if (appState.segments.length > 0) return;
+        }
+        await fetchSegments({ resetIndex: true, autoPlayFirst: false });
+        showToast('Reached end of queue!');
+        return;
+      }
+
+      if (delta < 0 && appState.offset > 0) {
+        appState.offset = Math.max(0, appState.offset - appState.limit);
+        await fetchSegments({ resetIndex: false, autoPlayFirst: false });
+        appState.focusIndex = Math.max(0, appState.segments.length - 1);
+        renderMappingCard();
+        renderActiveView();
+        if (appState.autoPlay && currentFocusSegment()) {
+          playSegment(currentFocusSegment());
+        }
+      }
+    }
+
+    async function jumpToNextUnverifiedFile() {
+      const summaries = appState.meta.file_summaries || [];
+      const curIdx = summaries.findIndex(s => s.source_file === appState.selectedFile);
+      const ordered = curIdx >= 0
+        ? summaries.slice(curIdx + 1).concat(summaries.slice(0, curIdx + 1))
+        : summaries;
+      const target = ordered.find(s => s.unverified > 0 && s.source_file !== appState.selectedFile)
+        || ordered.find(s => s.unverified > 0);
+      if (!target) {
+        showToast('All recordings are 100% verified!');
+        return;
+      }
+      appState.selectedFile = target.source_file;
+      if (appState.statusFilter === 'verified') {
+        appState.statusFilter = 'unverified';
+      }
+      renderFilters();
+      document.getElementById('fileFilter').value = target.source_file;
+      refreshRawFilter();
+      await fetchSegments({ resetIndex: true, autoPlayFirst: appState.autoPlay });
+      showToast(`Switched to ${target.source_file} (${target.unverified} left)`);
+    }
+
+    /* ---------------- Actions: Mapping, Speakers, Bulk Fill ---------------- */
+
+    async function applyMappingForFile(file, mapping) {
+      setSaveStatus('Saving...', 'badge warn');
+      const res = await api('/api/mapping', {
+        method: 'POST',
+        body: JSON.stringify({ source_file: file, mapping, apply_to_segments: true }),
+      });
+      appState.meta.mappings[file] = res.mapping;
+      appState.meta.speakers = res.speakers;
+      const summary = appState.summaryMap.get(file);
+      if (summary) {
+        summary.mapped = res.mapping;
+        summary.is_mapped = (summary.raw_speakers || []).every(r => Boolean(res.mapping[r]));
+      }
+      for (const seg of appState.segments) {
+        if (seg.source_file === file && res.mapping[seg.speaker_raw]) {
+          seg.speaker = res.mapping[seg.speaker_raw];
+        }
+      }
+      appState.mappingExpanded[file] = false;
+      renderFilters();
+      renderMappingCard();
+      renderActiveView();
+      setSaveStatus('Saved', 'badge ok');
+      showToast(`Mapped ${file} (${res.updated_segments} segments)`);
     }
 
     async function addSpeaker() {
@@ -368,141 +1403,368 @@
       const name = inp.value.trim();
       if (!name) return;
       const res = await api('/api/speakers', { method: 'POST', body: JSON.stringify({ name }) });
-      STATE.speakers = res.speakers;
+      appState.meta.speakers = res.speakers;
       inp.value = '';
       renderRoster();
-      renderMappingPanel();
-      renderSegments();
-      showToast(`Added speaker "${name}"`);
+      renderMappingCard();
+      renderActiveView();
+      showToast(`Added speaker "${res.added}"`);
     }
 
-    async function applyMapping(file) {
-      const mapping = {};
-      document.querySelectorAll('#mappingPanel select[data-raw]').forEach(sel => {
-        if (sel.value) mapping[sel.dataset.raw] = sel.value;
-      });
-      const res = await api('/api/mapping', {
+    async function bulkFill(field) {
+      const file = appState.selectedFile || null;
+      setSaveStatus('Filling drafts...', 'badge warn');
+      const res = await api('/api/bulk-fill-drafts', {
         method: 'POST',
-        body: JSON.stringify({ source_file: file, mapping, apply_to_segments: true }),
+        body: JSON.stringify({ source_file: file, field }),
       });
-      STATE.mappings[file] = res.mapping;
-      for (const r of STATE.segments) {
-        if (r.source_file === file && mapping[r.speaker_raw]) {
-          r.speaker = mapping[r.speaker_raw];
-        }
+      setSaveStatus('Saved', 'badge ok');
+      showToast(`Filled ${res.updated_count} blank drafts from ${field}`);
+      if (res.updated_count > 0) {
+        await fetchSegments({ resetIndex: false, autoPlayFirst: false });
       }
-      renderSegments();
-      showToast(`Applied mapping to ${res.updated_segments} segments`);
     }
 
-    async function updateSegment(segId, patch) {
-      document.getElementById('saveBadge').textContent = 'Saving...';
-      document.getElementById('saveBadge').className = 'badge warn';
-      const res = await api('/api/segment', {
-        method: 'POST',
-        body: JSON.stringify({ segment_id: segId, ...patch }),
-      });
-      const idx = STATE.segments.findIndex(r => r.segment_id === segId);
-      if (idx >= 0) STATE.segments[idx] = res.segment;
-      STATE.verified_count = res.verified_count;
-      STATE.speakers = res.speakers;
-      document.getElementById('progressBadge').textContent =
-        `${STATE.verified_count} / ${STATE.total} verified`;
-      document.getElementById('saveBadge').textContent = 'Saved';
-      document.getElementById('saveBadge').className = 'badge ok';
-      renderRoster();
-      const card = document.querySelector(`[data-seg="${CSS.escape(segId)}"]`);
-      if (card) card.classList.toggle('verified', !!res.segment.verified);
-    }
+    /* ---------------- Event Delegation ---------------- */
 
-    function useText(segId, field) {
-      const seg = STATE.segments.find(r => r.segment_id === segId);
-      if (!seg) return;
-      const val = seg[field] || '';
-      const ta = document.querySelector(`[data-seg="${CSS.escape(segId)}"] textarea`);
-      if (ta) ta.value = val;
-      updateSegment(segId, { text_original: val });
-      showToast(`Copied ${field} to text_original`);
-    }
+    document.getElementById('jsonlSelect').addEventListener('change', async e => {
+      await api('/api/select-jsonl', { method: 'POST', body: JSON.stringify({ path: e.target.value }) });
+      clearClipCache();
+      appState.selectedFile = '';
+      appState.rawFilter = '';
+      await loadBootstrap({ reloadSegments: true });
+      showToast('Loaded ' + e.target.value);
+    });
 
-    async function saveAll() {
+    document.getElementById('modeFocusBtn').addEventListener('click', async () => {
+      if (appState.mode === 'focus') return;
+      appState.mode = 'focus';
+      savePrefs();
+      renderHeader();
+      await fetchSegments({ resetIndex: true, autoPlayFirst: false });
+    });
+
+    document.getElementById('modeListBtn').addEventListener('click', async () => {
+      if (appState.mode === 'list') return;
+      appState.mode = 'list';
+      savePrefs();
+      renderHeader();
+      await fetchSegments({ resetIndex: true, autoPlayFirst: false });
+    });
+
+    document.getElementById('speedSelect').addEventListener('change', e => {
+      appState.speed = parseFloat(e.target.value || '1');
+      savePrefs();
+      applyPlaybackSpeed();
+    });
+
+    document.getElementById('autoPlayCheck').addEventListener('change', e => {
+      appState.autoPlay = e.target.checked;
+      savePrefs();
+    });
+
+    document.getElementById('loopCheck').addEventListener('change', e => {
+      appState.loop = e.target.checked;
+      sharedAudio.loop = appState.loop;
+    });
+
+    document.getElementById('saveAllBtn').addEventListener('click', async () => {
       const res = await api('/api/save-all', { method: 'POST' });
-      showToast(`Saved ${res.verified_count}/${res.total} verified -> ${res.out_path}`);
-    }
+      showToast(`Saved ${res.verified_count}/${res.total} -> ${res.out_path}`);
+    });
 
-    function renderSegments() {
-      const container = document.getElementById('segmentsContainer');
-      const file = document.getElementById('fileFilter').value;
-      const rawF = document.getElementById('rawFilter').value;
-      const statusF = document.getElementById('statusFilter').value;
+    document.getElementById('fileFilter').addEventListener('change', async e => {
+      appState.selectedFile = e.target.value;
+      appState.rawFilter = '';
+      refreshRawFilter();
+      await fetchSegments({ resetIndex: true, autoPlayFirst: false });
+    });
 
-      const list = STATE.segments.filter(r => {
-        if (file && r.source_file !== file) return false;
-        if (rawF && r.speaker_raw !== rawF) return false;
-        if (statusF === 'verified' && !r.verified) return false;
-        if (statusF === 'unverified' && r.verified) return false;
-        return true;
+    document.getElementById('nextUnverifiedFileBtn').addEventListener('click', jumpToNextUnverifiedFile);
+
+    document.getElementById('statusTabs').addEventListener('click', async e => {
+      const btn = e.target.closest('button[data-status]');
+      if (!btn) return;
+      appState.statusFilter = btn.dataset.status;
+      document.querySelectorAll('#statusTabs button').forEach(b => {
+        b.classList.toggle('active', b.dataset.status === appState.statusFilter);
       });
+      await fetchSegments({ resetIndex: true, autoPlayFirst: false });
+    });
 
-      if (!list.length) {
-        container.innerHTML = `<div class="card empty">No segments match the current filter.</div>`;
-        return;
-      }
+    document.getElementById('rawFilter').addEventListener('change', async e => {
+      appState.rawFilter = e.target.value;
+      await fetchSegments({ resetIndex: true, autoPlayFirst: false });
+    });
 
-      container.innerHTML = list.map(seg => {
-        const spOpts = ['<option value="">-- unassigned --</option>']
-          .concat(STATE.speakers.map(sp =>
-            `<option value="${escapeHtml(sp)}" ${sp === seg.speaker ? 'selected' : ''}>${escapeHtml(sp)}</option>`
-          )).join('');
-        const clipUrl = `/api/audio-clip?file=${encodeURIComponent(seg.source_file)}&start=${seg.start}&end=${seg.end}&pad=0.25`;
-        const dur = (seg.end - seg.start).toFixed(2);
-        return `
-          <article class="card ${seg.verified ? 'verified' : ''}" data-seg="${escapeHtml(seg.segment_id)}">
-            <div class="row">
-              <strong>${escapeHtml(seg.segment_id)}</strong>
-              <span class="badge">${seg.start}s – ${seg.end}s (${dur}s)</span>
-              <span class="badge">${escapeHtml(seg.speaker_raw || 'unknown')}</span>
-              <span class="badge">${escapeHtml(seg.detected_language || '?')}</span>
-              <span class="spacer"></span>
-              <label class="muted">Speaker:</label>
-              <select onchange="updateSegment('${escapeHtml(seg.segment_id)}', { speaker: this.value })">${spOpts}</select>
-              <label class="row" style="gap:6px; cursor:pointer;">
-                <input type="checkbox" ${seg.verified ? 'checked' : ''} onchange="updateSegment('${escapeHtml(seg.segment_id)}', { verified: this.checked })" />
-                <span>Verified</span>
-              </label>
-            </div>
-            <div class="row" style="margin-top:10px;">
-              <button class="primary small" onclick="const a=this.nextElementSibling; playUrl('${clipUrl}', a)">Play clip</button>
-              <audio controls preload="none"></audio>
-            </div>
-            <div class="grid-2">
-              <div class="asr-box">
-                <div class="asr-label">
-                  <span>faster-whisper</span>
-                  <button class="small" onclick="useText('${escapeHtml(seg.segment_id)}', 'whisper_text')">Use Whisper</button>
-                </div>
-                <div class="asr-text">${escapeHtml(seg.whisper_text || '')}</div>
-              </div>
-              <div class="asr-box">
-                <div class="asr-label">
-                  <span>AI4Bharat IndicConformer</span>
-                  <button class="small" onclick="useText('${escapeHtml(seg.segment_id)}', 'indic_text')">Use Indic</button>
-                </div>
-                <div class="asr-text">${escapeHtml(seg.indic_text || '(empty)')}</div>
-              </div>
-            </div>
-            <textarea placeholder="Verified text_original (keep Tamil in Tamil, English in English)"
-              onblur="updateSegment('${escapeHtml(seg.segment_id)}', { text_original: this.value })">${escapeHtml(seg.text_original || '')}</textarea>
-          </article>
-        `;
-      }).join('');
-    }
+    document.getElementById('overlapFilter').addEventListener('change', async e => {
+      appState.overlapFilter = e.target.value;
+      await fetchSegments({ resetIndex: true, autoPlayFirst: false });
+    });
 
+    let searchTimer = null;
+    document.getElementById('searchInput').addEventListener('input', e => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(async () => {
+        appState.searchQuery = e.target.value;
+        await fetchSegments({ resetIndex: true, autoPlayFirst: false });
+      }, 200);
+    });
+
+    document.getElementById('addSpeakerBtn').addEventListener('click', addSpeaker);
     document.getElementById('newSpeakerInput').addEventListener('keydown', e => {
       if (e.key === 'Enter') addSpeaker();
     });
+    document.getElementById('bulkFillIndicBtn').addEventListener('click', () => bulkFill('indic_text'));
+    document.getElementById('bulkFillWhisperBtn').addEventListener('click', () => bulkFill('whisper_text'));
 
-    loadState().catch(err => {
+    document.getElementById('mappingCard').addEventListener('click', async e => {
+      const presetBtn = e.target.closest('button[data-map-preset]');
+      if (presetBtn) {
+        const file = presetBtn.dataset.file;
+        const summary = appState.summaryMap.get(file);
+        const raws = (summary && summary.raw_speakers) || [];
+        if (raws.length === 2) {
+          const map = presetBtn.dataset.mapPreset === 'ms'
+            ? { [raws[0]]: 'mother', [raws[1]]: 'son' }
+            : { [raws[0]]: 'son', [raws[1]]: 'mother' };
+          await applyMappingForFile(file, map);
+        }
+        return;
+      }
+
+      const btn = e.target.closest('button[data-action]');
+      if (!btn) return;
+      const action = btn.dataset.action;
+      const file = btn.dataset.file;
+
+      if (action === 'toggle-map-expand') {
+        const summary = appState.summaryMap.get(file);
+        const cur = appState.mappingExpanded[file] ?? !(summary && summary.is_mapped);
+        appState.mappingExpanded[file] = !cur;
+        renderMappingCard();
+      } else if (action === 'swap-mapping') {
+        const summary = appState.summaryMap.get(file);
+        const raws = (summary && summary.raw_speakers) || [];
+        const curMap = appState.meta.mappings[file] || {};
+        if (raws.length === 2) {
+          const swapped = {};
+          if (curMap[raws[1]]) swapped[raws[0]] = curMap[raws[1]];
+          if (curMap[raws[0]]) swapped[raws[1]] = curMap[raws[0]];
+          await applyMappingForFile(file, swapped);
+        }
+      } else if (action === 'apply-mapping') {
+        const mapping = {};
+        document.querySelectorAll('#mappingCard select[data-map-raw]').forEach(sel => {
+          if (sel.value) mapping[sel.dataset.mapRaw] = sel.value;
+        });
+        await applyMappingForFile(file, mapping);
+      } else if (action === 'play-sample') {
+        const raw = btn.dataset.raw;
+        const summary = appState.summaryMap.get(file);
+        const samples = (summary && summary.samples && summary.samples[raw]) || [];
+        if (!samples.length) return showToast('No sample segment found');
+        const cycleKey = `${file}::${raw}`;
+        const idx = appState.sampleCycle[cycleKey] || 0;
+        const sample = samples[idx % samples.length];
+        appState.sampleCycle[cycleKey] = (idx + 1) % samples.length;
+        const url = `/api/audio-clip?file=${encodeURIComponent(file)}&start=${sample.start}&end=${sample.end}&pad=0.2`;
+        playClip(url, `Sample ${raw} (${sample.start}s–${sample.end}s)`, sample.segment_id);
+        renderMappingCard();
+      }
+    });
+
+    document.getElementById('navBar').addEventListener('click', async e => {
+      const btn = e.target.closest('button[data-action]');
+      if (!btn) return;
+      const action = btn.dataset.action;
+      if (action === 'focus-prev') await moveFocus(-1);
+      else if (action === 'focus-next') await moveFocus(1);
+      else if (action === 'page-prev') {
+        appState.offset = Math.max(0, appState.offset - PAGE_SIZE_LIST);
+        await fetchSegments({ resetIndex: false, autoPlayFirst: false });
+      } else if (action === 'page-next') {
+        appState.offset += countStillMatchingInSlice();
+        await fetchSegments({ resetIndex: false, autoPlayFirst: false });
+      }
+    });
+
+    const segContainer = document.getElementById('segmentsContainer');
+
+    segContainer.addEventListener('click', async e => {
+      const btn = e.target.closest('button[data-action]');
+      if (!btn) return;
+      const action = btn.dataset.action;
+      const segId = btn.dataset.segId;
+
+      if (action === 'show-all-status') {
+        appState.statusFilter = 'all';
+        renderFilters();
+        await fetchSegments({ resetIndex: true, autoPlayFirst: false });
+        return;
+      }
+      if (action === 'jump-next-file') {
+        await jumpToNextUnverifiedFile();
+        return;
+      }
+      if (action === 'focus-next') {
+        await moveFocus(1);
+        return;
+      }
+
+      const seg = appState.segments.find(r => r.segment_id === segId);
+      if (!seg) return;
+
+      if (action === 'play-seg') {
+        playSegment(seg);
+      } else if (action === 'set-speaker') {
+        await patchSegment(segId, { speaker: btn.dataset.speaker });
+      } else if (action === 'copy-text') {
+        const val = seg[btn.dataset.field] || '';
+        const ta = document.querySelector(`textarea[data-seg-editor="${CSS.escape(segId)}"]`);
+        if (ta) {
+          ta.value = val;
+          ta.dataset.savedValue = val;
+        }
+        await patchSegment(segId, { text_original: val });
+        showToast(`Copied ${btn.dataset.field}`);
+      } else if (action === 'use-and-verify') {
+        const val = seg[btn.dataset.field] || '';
+        const ta = document.querySelector(`textarea[data-seg-editor="${CSS.escape(segId)}"]`);
+        if (ta) {
+          ta.value = val;
+          ta.dataset.savedValue = val;
+        }
+        await patchSegment(segId, { text_original: val, verified: true }, { advanceAfter: true });
+      } else if (action === 'edit-draft') {
+        const ta = document.querySelector(`textarea[data-seg-editor="${CSS.escape(segId)}"]`);
+        if (ta) {
+          if (!ta.value.trim()) {
+            const best = (seg.indic_text || seg.whisper_text || '').trim();
+            if (best) ta.value = best;
+          }
+          ta.focus();
+          ta.setSelectionRange(ta.value.length, ta.value.length);
+        }
+      } else if (action === 'verify-and-next') {
+        const ta = document.querySelector(`textarea[data-seg-editor="${CSS.escape(segId)}"]`);
+        const textVal = ta ? ta.value : (seg.text_original || '');
+        if (ta) ta.dataset.savedValue = textVal;
+        await patchSegment(segId, { text_original: textVal, verified: true }, { advanceAfter: true });
+      }
+    });
+
+    segContainer.addEventListener('change', async e => {
+      const target = e.target;
+      const action = target.dataset.action;
+      const segId = target.dataset.segId;
+      if (!action || !segId) return;
+      if (action === 'toggle-verified') {
+        const ta = document.querySelector(`textarea[data-seg-editor="${CSS.escape(segId)}"]`);
+        const textVal = ta ? ta.value : undefined;
+        if (ta) ta.dataset.savedValue = textVal;
+        await patchSegment(segId, { text_original: textVal, verified: target.checked });
+      } else if (action === 'speaker-select') {
+        await patchSegment(segId, { speaker: target.value });
+      }
+    });
+
+    segContainer.addEventListener('focusout', async e => {
+      const ta = e.target.closest('textarea[data-seg-editor]');
+      if (!ta) return;
+      const segId = ta.dataset.segEditor;
+      const nextVal = ta.value;
+      const savedVal = ta.dataset.savedValue ?? '';
+      if (nextVal === savedVal) return;
+      ta.dataset.savedValue = nextVal;
+      await patchSegment(segId, { text_original: nextVal });
+    });
+
+    /* ---------------- Keyboard Shortcuts ---------------- */
+
+    document.addEventListener('keydown', async e => {
+      const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+      const inInput = tag === 'textarea' || tag === 'input' || tag === 'select';
+
+      if (inInput) {
+        if (e.key === 'Escape') {
+          e.target.blur();
+          return;
+        }
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+          e.preventDefault();
+          const segId = e.target.dataset.segEditor;
+          if (segId) {
+            const val = e.target.value;
+            e.target.dataset.savedValue = val;
+            e.target.blur();
+            await patchSegment(segId, { text_original: val, verified: true }, { advanceAfter: true });
+          }
+          return;
+        }
+        if ((e.ctrlKey || e.metaKey) && e.code === 'Space') {
+          e.preventDefault();
+          togglePlayPause();
+        }
+        return;
+      }
+
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const seg = currentFocusSegment();
+
+      if (e.code === 'Space' || e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        togglePlayPause();
+      } else if (e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        replayActiveClip();
+      } else if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'j') {
+        if (appState.mode === 'focus') {
+          e.preventDefault();
+          await moveFocus(1);
+        }
+      } else if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'k') {
+        if (appState.mode === 'focus') {
+          e.preventDefault();
+          await moveFocus(-1);
+        }
+      } else if (seg && e.key === '1' && (seg.whisper_text || '').trim()) {
+        e.preventDefault();
+        await patchSegment(seg.segment_id, { text_original: seg.whisper_text || '', verified: true }, { advanceAfter: true });
+      } else if (seg && e.key === '2' && (seg.indic_text || '').trim()) {
+        e.preventDefault();
+        await patchSegment(seg.segment_id, { text_original: seg.indic_text || '', verified: true }, { advanceAfter: true });
+      } else if (seg && e.key.toLowerCase() === 'e') {
+        e.preventDefault();
+        const ta = document.querySelector(`textarea[data-seg-editor="${CSS.escape(seg.segment_id)}"]`);
+        if (ta) {
+          if (!ta.value.trim()) {
+            const best = (seg.indic_text || seg.whisper_text || '').trim();
+            if (best) ta.value = best;
+          }
+          ta.focus();
+          ta.setSelectionRange(ta.value.length, ta.value.length);
+        }
+      } else if (seg && (e.key.toLowerCase() === 'v' || e.key === 'Enter')) {
+        e.preventDefault();
+        const ta = document.querySelector(`textarea[data-seg-editor="${CSS.escape(seg.segment_id)}"]`);
+        const val = ta ? ta.value : (seg.text_original || '');
+        if (ta) ta.dataset.savedValue = val;
+        await patchSegment(seg.segment_id, { text_original: val, verified: true }, { advanceAfter: true });
+      } else if (seg && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        const speakers = appState.meta.speakers || [];
+        if (speakers.length >= 2) {
+          const nextSpeaker = seg.speaker === speakers[0] ? speakers[1] : speakers[0];
+          await patchSegment(seg.segment_id, { speaker: nextSpeaker });
+        }
+      }
+    });
+
+    /* ---------------- Boot ---------------- */
+
+    loadPrefs();
+    loadBootstrap({ reloadSegments: true }).catch(err => {
       document.getElementById('segmentsContainer').innerHTML =
         `<div class="card empty">Failed to load state: ${escapeHtml(err.message)}</div>`;
     });
