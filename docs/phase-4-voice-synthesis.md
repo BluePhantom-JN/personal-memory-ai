@@ -74,12 +74,12 @@ If the model cannot load, the notebook stops with the reason. It no longer falls
 
 ## Step 2: Batch process in stages
 
-Use [notebook 02](../notebooks/02_batch_transcription.ipynb). At pilot speed, all 223 hours need roughly 16 GPU-hours, plus setup.
+Use [notebook 02](../notebooks/02_batch_transcription.ipynb). At pilot speed, all 223 hours need roughly 16 GPU-hours, plus setup. The notebook splits this across both T4s, so expect roughly half that in session time.
 
 1. Start with about 10 hours: longer calls, spread across years and both call folders. The pilot's mapped speakers come from only one folder.
 2. Attach the audio as a **private Kaggle Dataset**. Avoid the Google Drive cell for the full archive: the ZIPs and extracted WAVs together exceed 40 GB in `/kaggle/working`.
-3. Call filenames contain phone numbers. Rename the uploaded copies and keep the name mapping locally.
-4. Download `batch_transcripts.jsonl` **and** `batch_progress.json` after every session. Restore both to `/kaggle/working/transcripts/` before the next one. This also keeps `conversation_id` values unique across batches.
+3. Call filenames contain phone numbers. Rename the uploaded copies and keep the name mapping locally. Leave out the pilot calls, or list them under their uploaded names in a `skip_files.txt` beside the WAVs. Restore the original names in the results before exporting, so audio and call dates can be found.
+4. Download `batch_transcripts.jsonl` **and** `batch_progress.json` after every session. Restore both to `/kaggle/working/transcripts/` before the next one. This also keeps `conversation_id` values unique across batches. IDs start with `batch_conv_`, so they do not clash with the pilot.
 5. Put the results in `data/intermediate/transcripts/` and open them in the Audio Validator.
 
 **Speaker mapping:** `SPEAKER_00` can be her in one call and the other person in the next. Mapping 2,910 files by hand is not practical. Before the full run, add automatic matching: compare each speaker's voice embedding with her verified clips, then review only the uncertain calls.

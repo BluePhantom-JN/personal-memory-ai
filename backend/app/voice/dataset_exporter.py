@@ -14,7 +14,7 @@ Source audio is opened read-only.
 from __future__ import annotations
 
 import argparse
-from collections import Counter, defaultdict
+from collections import Counter
 import json
 from pathlib import Path
 import sys
@@ -23,47 +23,14 @@ import wave
 
 from app.ingestion.audio_processor import assess_wav_quality
 from app.ingestion.text_processor import detect_language
+from app.ingestion.transcript_exporter import DEFAULT_INPUTS, fill_missing_overlaps, load_rows
 from app.voice.audio_utils import assert_safe_output_path
 
-DEFAULT_INPUTS = (
-    Path("data/intermediate/pilot_outputs/pilot_asr_verified.jsonl"),
-    Path("data/intermediate/transcripts/batch_transcripts_verified.jsonl"),
-)
 DEFAULT_AUDIO_DIRS = (
     Path("data/intermediate/pilot_audio"),
     Path("data/intermediate/normalized_audio"),
 )
-OVERLAP_TOLERANCE_SEC = 0.05
 IDEAL_REFERENCE_SEC = 8.0
-
-
-def load_rows(paths: Iterable[Path]) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    for path in paths:
-        for line_num, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
-            if not line.strip():
-                continue
-            try:
-                rows.append(json.loads(line))
-            except json.JSONDecodeError as exc:
-                raise ValueError(f"Invalid JSON on line {line_num} of {path}: {exc}") from exc
-    return rows
-
-
-def fill_missing_overlaps(rows: list[dict[str, Any]]) -> None:
-    """Compute `overlapping` for rows without it (pilot files) from the other speaker's turns."""
-    by_file: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for row in rows:
-        by_file[row["source_file"]].append(row)
-    for row in rows:
-        if row.get("overlapping") is not None:
-            continue
-        row["overlapping"] = any(
-            other.get("speaker_raw") != row.get("speaker_raw")
-            and min(row["end"], other["end"]) - max(row["start"], other["start"])
-            > OVERLAP_TOLERANCE_SEC
-            for other in by_file[row["source_file"]]
-        )
 
 
 def _rejection_reason(row: dict[str, Any], speaker: str, min_sec: float, max_sec: float) -> str | None:
@@ -145,8 +112,7 @@ def export_voice_dataset(
     repeated = sorted(segment_id for segment_id, count in ids.items() if count > 1)
     if repeated:
         raise ValueError(
-            f"Duplicate segment_id values across inputs: {repeated[:5]}. "
-            "Export pilot and batch files separately with --input and --out-dir."
+            f"Duplicate segment_id values across inputs: {repeated[:5]}."
         )
 
     wavs: dict[str, Path] = {}

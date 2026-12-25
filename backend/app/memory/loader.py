@@ -36,6 +36,18 @@ def _dedupe_by_key(
     return [seen[k] for k in order]
 
 
+def _check_conversation_sources(segments: list[dict[str, Any]]) -> None:
+    """Stop when two recordings share a conversation_id; deduping would silently drop turns."""
+    sources: dict[str, str] = {}
+    for seg in segments:
+        cid, source = seg.get("conversation_id"), seg.get("source_file")
+        if cid and source and sources.setdefault(str(cid), source) != source:
+            raise ValueError(
+                f"conversation_id '{cid}' is used by different source files. "
+                "Re-export with `python -m app.ingestion.transcript_exporter --overwrite`."
+            )
+
+
 def _infer_language(segments: list[dict[str, Any]]) -> str:
     langs = {
         str(seg.get("language"))
@@ -119,6 +131,7 @@ def load_curated_dataset(
             bucket.extend(load_jsonl(path, show_progress=show_progress))
 
     conversations = _dedupe_by_key(raw_conversations, "conversation_id")
+    _check_conversation_sources(raw_segments)
     segments = [dict(seg) for seg in _dedupe_by_key(raw_segments, "segment_id")]
     memories = _dedupe_by_key(raw_memories, "memory_id")
     observations = _dedupe_by_key(raw_observations, "observation_id")
