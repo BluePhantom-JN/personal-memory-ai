@@ -165,7 +165,14 @@ async def _parse_synthesize_request(
             raise HTTPException(status_code=422, detail=f"Invalid form payload: {exc}") from exc
 
         form_payload: dict[str, Any] = {}
-        for field_name in ("text", "language", "reference_audio_path", "response_format", "backend"):
+        for field_name in (
+            "text",
+            "language",
+            "reference_audio_path",
+            "reference_text",
+            "response_format",
+            "backend",
+        ):
             if field_name in form:
                 value = form.get(field_name)
                 if isinstance(value, StarletteUploadFile) or (
@@ -224,6 +231,7 @@ async def synthesize_voice(
             reference_audio_bytes=ref_bytes,
             reference_filename=ref_filename,
             reference_audio_path=ref_path,
+            reference_text=req.reference_text,
         )
         audio_id, _, _ = await run_in_threadpool(
             save_synthesized_audio,
@@ -300,6 +308,7 @@ async def chat_voice(
     language: VoiceLanguage = Form("auto"),
     reference_audio: UploadFile | None = File(None),
     reference_audio_path: str | None = Form(None),
+    reference_text: str | None = Form(None, max_length=1000),
     asr_backend_name: str | None = Form(None, alias="asr_backend"),
     tts_backend_name: str | None = Form(None, alias="tts_backend"),
     settings: Settings = Depends(get_voice_settings),
@@ -373,6 +382,7 @@ async def chat_voice(
             reference_audio_bytes=ref_bytes,
             reference_filename=ref_filename,
             reference_audio_path=ref_path,
+            reference_text=reference_text,
         )
         audio_id, _, _ = await run_in_threadpool(
             save_synthesized_audio,

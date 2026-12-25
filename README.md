@@ -113,9 +113,9 @@ Both dedicated notebooks run `pyannote/speaker-diarization-3.1` (`num_speakers=2
   - Set Accelerator to `GPU T4 x2`, Internet to **On**, and attach `HF_TOKEN` via **Add-ons → Secrets**.
   - Download `pilot_asr_comparison.jsonl` from `/kaggle/working/pilot_outputs/`.
 
-- **Full-batch audio (Colab or Kaggle):** [notebooks/02_batch_transcription.ipynb](notebooks/02_batch_transcription.ipynb)
-  - Upload `data/intermediate/normalized_audio/*.wav` to `MyDrive/mother_ai/normalized_audio/` (Colab) or a **Private** Kaggle Dataset.
-  - Set `ASR_MODEL` to the winning pilot model (`'whisper'`, `'indic'`, or `'both'`). Runs resumable 2-speaker diarization + overlap flagging (`overlapping: true/false`) and saves `batch_transcripts.jsonl` + `batch_progress.json`.
+- **Full-batch audio (Kaggle GPU + IndicConformer):** [notebooks/02_batch_transcription.ipynb](notebooks/02_batch_transcription.ipynb)
+  - Attach a **Private** Kaggle Dataset containing `data/intermediate/normalized_audio/*.wav` (or set `GDRIVE_FILE_ID` in the optional Drive download cell).
+  - Runs resumable 2-speaker diarization (`pyannote.audio`) + overlap flagging (`overlapping: true/false`) + AI4Bharat `IndicConformer` Tamil ASR with live `tqdm` progress bars, saving `batch_transcripts.jsonl` and `batch_progress.json` under `/kaggle/working/transcripts/`.
   - Download `batch_transcripts.jsonl` to `data/intermediate/transcripts/` for verification in the Audio Validator.
 
 ### 4. Validate Audio, Name Speakers & Verify Transcripts (Local Web App)
@@ -272,8 +272,8 @@ $env:PYTHONPATH="backend"
 
 ### 4. Run Colab / Kaggle GPU Evaluation Notebook
 Open [notebooks/03_tts_voice_evaluation.ipynb](notebooks/03_tts_voice_evaluation.ipynb) in Google Colab or Kaggle (`RUNTIME = 'auto'`):
-- By default (`USE_SYNTHETIC_FIXTURES = True`), the notebook auto-generates a synthetic 16 kHz mono PCM WAV reference clip and `voice_dataset.jsonl` and runs all 36 benchmark sentences across **IndicF5** and **Indic-Speak** (with **XTTS-v2** explicitly excluded).
-- When ready for live GPU cloning, upload `voice_dataset.jsonl` and a clean `mother` reference WAV to private Drive (`MyDrive/mother_ai/`) or a private Kaggle Dataset, set `LOAD_GPU_TTS_WEIGHTS = True`, and optionally set `ENABLE_GPU_HTTP_SERVER = True` to expose `/synthesize` via `cloudflared` or `ngrok` for `VOICE_TTS_COLAB_URL`.
+- By default (`USE_SYNTHETIC_FIXTURES = True`), the notebook auto-generates a synthetic 16 kHz mono PCM WAV reference clip and `voice_dataset.jsonl` and runs all 36 benchmark sentences as a dry run with test tones (**XTTS-v2** and **Indic-Speak** are excluded).
+- When ready for live GPU cloning, run `python -m app.voice.dataset_exporter` and upload `data/curated/voice_upload/` (reference WAVs with matching `.txt` transcripts) to private Drive (`MyDrive/mother_ai/`) or a private Kaggle Dataset ([full guide](docs/phase-4-voice-synthesis.md)), set `LOAD_GPU_TTS_WEIGHTS = True`, and optionally set `ENABLE_GPU_HTTP_SERVER = True` to expose `/synthesize` via `cloudflared` or `ngrok` for `VOICE_TTS_COLAB_URL`.
 
 ### 5. Run Phase 4 & Full Test Suite
 ```powershell

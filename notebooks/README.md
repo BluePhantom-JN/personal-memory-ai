@@ -7,7 +7,7 @@ Both Colab and Kaggle run Python 3.13, which `pyannote.audio` 3.x, `ctranslate2`
 ## Phase 1 Notebooks
 - **`01_pilot_diarization_dual_asr_colab.ipynb`** — Dedicated **Google Colab** notebook running `pyannote/speaker-diarization-3.1` (`num_speakers=2`) + `faster-whisper` + AI4Bharat `IndicConformer` (NeMo) in one notebook.
 - **`01_pilot_diarization_dual_asr_kaggle.ipynb`** — Dedicated **Kaggle** notebook running `pyannote/speaker-diarization-3.1` (`num_speakers=2`) + `faster-whisper` + AI4Bharat `IndicConformer` (NeMo) in one notebook.
-- **`02_batch_transcription.ipynb`** — Full 10+ hour resumable batch diarization + overlap flagging + winning ASR model (`whisper`, `indic`, or `both`) for both Colab and Kaggle (`RUNTIME = 'auto'`).
+- **`02_batch_transcription.ipynb`** — Dedicated **Kaggle (`GPU T4 x2`)** full 10+ hour resumable batch diarization (`pyannote.audio`, `num_speakers=2`) + overlap flagging + AI4Bharat `IndicConformer` (NeMo) Tamil ASR with real-time `tqdm` progress bars.
 
 ## Phase 4 Notebooks
 - **`03_tts_voice_evaluation.ipynb`** — Colab & Kaggle (`RUNTIME = 'auto'`) multilingual TTS evaluation and optional GPU TTS HTTP server.

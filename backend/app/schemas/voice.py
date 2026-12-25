@@ -18,6 +18,7 @@ class VoiceSynthesizeRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=2000)
     language: VoiceLanguage = "auto"
     reference_audio_path: str | None = None
+    reference_text: str | None = Field(default=None, max_length=1000)
     response_format: Literal["json", "wav"] = "json"
     backend: str | None = None
 
@@ -31,7 +32,7 @@ class VoiceSynthesizeRequest(BaseModel):
             raise ValueError("text must be at most 2000 characters")
         return cleaned
 
-    @field_validator("reference_audio_path", "backend", mode="before")
+    @field_validator("reference_audio_path", "reference_text", "backend", mode="before")
     @classmethod
     def _normalize_optional_str(cls, value: str | None) -> str | None:
         if value is None:
