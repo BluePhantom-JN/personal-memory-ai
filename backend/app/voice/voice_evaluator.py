@@ -9,6 +9,8 @@ import sys
 import time
 from typing import Any, Mapping, Sequence
 
+from tqdm import tqdm
+
 from app.core.config import Settings, get_settings
 from app.schemas.voice import BenchmarkSentence, VoiceEvaluationRubricScores
 from app.voice.audio_utils import (
@@ -305,6 +307,8 @@ def _extract_segment_duration(row: Mapping[str, Any]) -> float:
 def measure_mother_voice_dataset(
     jsonl_path: Path | None = None,
     rows: Sequence[Mapping[str, Any]] | None = None,
+    *,
+    show_progress: bool = True,
 ) -> dict[str, Any]:
     """Measure clean, verified, non-overlapping mother-only audio duration from dataset records."""
     if rows is not None:
@@ -315,18 +319,28 @@ def measure_mother_voice_dataset(
             raise AudioValidationError(f"Voice dataset JSONL does not exist: {dataset_path}")
         records = []
         with dataset_path.open("r", encoding="utf-8") as fh:
-            for line_num, raw_line in enumerate(fh, start=1):
-                line = raw_line.strip()
-                if not line:
-                    continue
-                try:
-                    item = json.loads(line)
-                except json.JSONDecodeError as exc:
-                    raise AudioValidationError(
-                        f"Invalid JSON on line {line_num} of {dataset_path}: {exc}"
-                    ) from exc
-                if isinstance(item, Mapping):
-                    records.append(item)
+            lines = fh.readlines()
+        for line_num, raw_line in tqdm(
+            enumerate(lines, start=1),
+            total=len(lines),
+            desc=f"Reading {dataset_path.name}",
+            unit="line",
+            leave=False,
+            dynamic_ncols=True,
+            mininterval=0.2,
+            disable=not show_progress,
+        ):
+            line = raw_line.strip()
+            if not line:
+                continue
+            try:
+                item = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise AudioValidationError(
+                    f"Invalid JSON on line {line_num} of {dataset_path}: {exc}"
+                ) from exc
+            if isinstance(item, Mapping):
+                records.append(item)
     else:
         records = []
 
@@ -335,7 +349,15 @@ def measure_mother_voice_dataset(
     clean_seconds = 0.0
     languages: dict[str, int] = {}
 
-    for row in records:
+    for row in tqdm(
+        records,
+        desc="Measuring voice dataset",
+        unit="seg",
+        leave=False,
+        dynamic_ncols=True,
+        mininterval=0.2,
+        disable=not show_progress,
+    ):
         if row.get("speaker") != "mother":
             continue
         if row.get("verified") is False:
@@ -424,6 +446,7 @@ def evaluate_tts_benchmark(
     ratings: Mapping[str, Mapping[str, float]] | None = None,
     output_audio_dir: Path | None = None,
     settings: Settings | None = None,
+    show_progress: bool = True,
 ) -> dict[str, Any]:
     """Synthesize benchmark sentences, verify acoustic integrity, and summarize per-language metrics."""
     if output_audio_dir is not None:
@@ -437,69 +460,81 @@ def evaluate_tts_benchmark(
     items: list[dict[str, Any]] = []
     by_lang_accum: dict[str, list[dict[str, Any]]] = {"ta": [], "en": [], "ta-en": []}
 
-    for sentence in sentences:
-        t0 = time.perf_counter()
-        result = tts_backend.synthesize(
-            sentence.text,
-            language=sentence.language,
-            reference_audio_bytes=reference_audio_bytes,
-            reference_audio_path=reference_audio_path,
-        )
-        latency_sec = round(time.perf_counter() - t0, 4)
-
-        metrics = inspect_wav_bytes(result.audio_bytes)
-        duration_sec = float(metrics["duration_sec"])
-        rms_dbfs = float(metrics["rms_dbfs"])
-        clipping_ratio = float(metrics["clipping_ratio"])
-        rtf = round(latency_sec / duration_sec, 4) if duration_sec > 0 else 0.0
-
-        passed = (
-            duration_sec > 0.0
-            and rms_dbfs > -60.0
-            and clipping_ratio < 0.05
-            and result.ai_generated is True
-        )
-
-        saved_wav: str | None = None
-        if output_audio_dir is not None:
-            _, wav_path, _ = save_synthesized_audio(
-                result,
-                output_audio_dir,
-                source_text=sentence.text,
-                settings=settings,
-                audio_id=sentence.sentence_id,
+    with tqdm(
+        sentences,
+        desc="TTS benchmark",
+        unit="sent",
+        dynamic_ncols=True,
+        disable=not show_progress,
+    ) as pbar:
+        for sentence in pbar:
+            pbar.set_postfix(
+                lang=sentence.language,
+                id=sentence.sentence_id,
+                refresh=False,
             )
-            saved_wav = str(wav_path.as_posix())
+            t0 = time.perf_counter()
+            result = tts_backend.synthesize(
+                sentence.text,
+                language=sentence.language,
+                reference_audio_bytes=reference_audio_bytes,
+                reference_audio_path=reference_audio_path,
+            )
+            latency_sec = round(time.perf_counter() - t0, 4)
 
-        rubric_dict: dict[str, float | None] | None = None
-        if ratings and sentence.sentence_id in ratings:
-            validated_rubric = VoiceEvaluationRubricScores(**ratings[sentence.sentence_id])
-            rubric_dict = validated_rubric.model_dump()
+            metrics = inspect_wav_bytes(result.audio_bytes)
+            duration_sec = float(metrics["duration_sec"])
+            rms_dbfs = float(metrics["rms_dbfs"])
+            clipping_ratio = float(metrics["clipping_ratio"])
+            rtf = round(latency_sec / duration_sec, 4) if duration_sec > 0 else 0.0
 
-        item_record: dict[str, Any] = {
-            "sentence_id": sentence.sentence_id,
-            "language": sentence.language,
-            "category": sentence.category,
-            "passed": passed,
-            "duration_sec": duration_sec,
-            "latency_sec": latency_sec,
-            "rtf": rtf,
-            "rms_dbfs": rms_dbfs,
-            "clipping_ratio": clipping_ratio,
-            "backend": result.backend,
-            "model_name": result.model_name,
-            "reference_used": result.reference_used,
-            "ai_generated": result.ai_generated,
-            "ai_generated_label": result.ai_generated_label,
-            "memory_type": result.memory_type,
-        }
-        if saved_wav is not None:
-            item_record["output_wav"] = saved_wav
-        if rubric_dict is not None:
-            item_record["rubric_scores"] = rubric_dict
+            passed = (
+                duration_sec > 0.0
+                and rms_dbfs > -60.0
+                and clipping_ratio < 0.05
+                and result.ai_generated is True
+            )
 
-        items.append(item_record)
-        by_lang_accum.setdefault(sentence.language, []).append(item_record)
+            saved_wav: str | None = None
+            if output_audio_dir is not None:
+                _, wav_path, _ = save_synthesized_audio(
+                    result,
+                    output_audio_dir,
+                    source_text=sentence.text,
+                    settings=settings,
+                    audio_id=sentence.sentence_id,
+                )
+                saved_wav = str(wav_path.as_posix())
+
+            rubric_dict: dict[str, float | None] | None = None
+            if ratings and sentence.sentence_id in ratings:
+                validated_rubric = VoiceEvaluationRubricScores(**ratings[sentence.sentence_id])
+                rubric_dict = validated_rubric.model_dump()
+
+            item_record: dict[str, Any] = {
+                "sentence_id": sentence.sentence_id,
+                "language": sentence.language,
+                "category": sentence.category,
+                "passed": passed,
+                "duration_sec": duration_sec,
+                "latency_sec": latency_sec,
+                "rtf": rtf,
+                "rms_dbfs": rms_dbfs,
+                "clipping_ratio": clipping_ratio,
+                "backend": result.backend,
+                "model_name": result.model_name,
+                "reference_used": result.reference_used,
+                "ai_generated": result.ai_generated,
+                "ai_generated_label": result.ai_generated_label,
+                "memory_type": result.memory_type,
+            }
+            if saved_wav is not None:
+                item_record["output_wav"] = saved_wav
+            if rubric_dict is not None:
+                item_record["rubric_scores"] = rubric_dict
+
+            items.append(item_record)
+            by_lang_accum.setdefault(sentence.language, []).append(item_record)
 
     total_sentences = len(items)
     passed_sentences = sum(1 for item in items if item["passed"])

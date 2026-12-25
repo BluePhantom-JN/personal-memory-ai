@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Literal, Mapping, Sequence
 
 from pydantic import BaseModel, ConfigDict, Field
+from tqdm import tqdm
 
 from app.core.config import Settings, get_settings
 from app.ingestion.dataset_validator import load_jsonl
@@ -846,9 +847,9 @@ def write_eval_dataset(path: Path, questions: Sequence[EvalQuestion]) -> Path:
     return path
 
 
-def load_eval_dataset(path: Path) -> list[EvalQuestion]:
+def load_eval_dataset(path: Path, *, show_progress: bool = False) -> list[EvalQuestion]:
     """Load evaluation questions from a JSONL file."""
-    rows = load_jsonl(path)
+    rows = load_jsonl(path, show_progress=show_progress)
     return [EvalQuestion.model_validate(row) for row in rows]
 
 
@@ -877,6 +878,7 @@ def evaluate_retrieval(
     *,
     top_k: int = 5,
     modes: Sequence[str] = ("hybrid", "dense", "keyword"),
+    show_progress: bool = True,
 ) -> dict[str, Any]:
     """Evaluate Recall@5, MRR, and unanswerable abstention across retrieval modes.
 
@@ -895,93 +897,108 @@ def evaluate_retrieval(
         raise ValueError("Evaluation question list must not be empty.")
 
     mode_reports: dict[str, dict[str, Any]] = {}
-    for mode in modes:
-        recall_hits = 0
-        mrr_sum = 0.0
-        answerable_count = 0
-        unanswerable_count = 0
-        abstained_count = 0
+    total_queries = len(modes) * len(parsed_questions)
+    with tqdm(
+        total=total_queries,
+        desc="Evaluating retrieval",
+        unit="query",
+        dynamic_ncols=True,
+        disable=not show_progress,
+    ) as pbar:
+        for mode in modes:
+            recall_hits = 0
+            mrr_sum = 0.0
+            answerable_count = 0
+            unanswerable_count = 0
+            abstained_count = 0
 
-        lang_stats: dict[str, dict[str, Any]] = {}
+            lang_stats: dict[str, dict[str, Any]] = {}
 
-        for question in parsed_questions:
-            filters = (
-                SearchFilters.model_validate(question.filters)
-                if question.filters
-                else None
-            )
-            response = manager.search_memories(
-                query=question.query,
-                top_k=top_k,
-                mode=mode,
-                filters=filters,
-            )
-
-            lang_bucket = lang_stats.setdefault(
-                question.language,
-                {
-                    "count": 0,
-                    "answerable_count": 0,
-                    "recall_hits": 0,
-                    "mrr_sum": 0.0,
-                    "unanswerable_count": 0,
-                    "abstained_count": 0,
-                },
-            )
-            lang_bucket["count"] += 1
-
-            if question.answerable:
-                answerable_count += 1
-                lang_bucket["answerable_count"] += 1
-
-                first_rank: int | None = None
-                for rank, res in enumerate(response.results[:top_k], start=1):
-                    if _is_relevant_hit(res, question):
-                        first_rank = rank
-                        break
-
-                if first_rank is not None:
-                    recall_hits += 1
-                    mrr_sum += 1.0 / first_rank
-                    lang_bucket["recall_hits"] += 1
-                    lang_bucket["mrr_sum"] += 1.0 / first_rank
-            else:
-                unanswerable_count += 1
-                lang_bucket["unanswerable_count"] += 1
-                if len(response.results) == 0:
-                    abstained_count += 1
-                    lang_bucket["abstained_count"] += 1
-
-        by_language: dict[str, dict[str, Any]] = {}
-        for lang, bucket in lang_stats.items():
-            entry: dict[str, Any] = {"count": bucket["count"]}
-            if bucket["answerable_count"] > 0:
-                entry["recall_at_5"] = round(
-                    bucket["recall_hits"] / bucket["answerable_count"], 4
+            for question in parsed_questions:
+                pbar.set_postfix(
+                    mode=mode,
+                    lang=question.language,
+                    refresh=False,
                 )
-                entry["mrr"] = round(
-                    bucket["mrr_sum"] / bucket["answerable_count"], 4
+                filters = (
+                    SearchFilters.model_validate(question.filters)
+                    if question.filters
+                    else None
                 )
-            if bucket["unanswerable_count"] > 0:
-                entry["abstention_rate"] = round(
-                    bucket["abstained_count"] / bucket["unanswerable_count"], 4
+                response = manager.search_memories(
+                    query=question.query,
+                    top_k=top_k,
+                    mode=mode,
+                    filters=filters,
                 )
-            by_language[lang] = entry
 
-        mode_reports[mode] = {
-            "recall_at_5": round(recall_hits / answerable_count, 4)
-            if answerable_count
-            else 0.0,
-            "mrr": round(mrr_sum / answerable_count, 4) if answerable_count else 0.0,
-            "answerable_count": answerable_count,
-            "unanswerable_count": unanswerable_count,
-            "unanswerable_abstention_rate": round(
-                abstained_count / unanswerable_count, 4
-            )
-            if unanswerable_count
-            else 1.0,
-            "by_language": by_language,
-        }
+                lang_bucket = lang_stats.setdefault(
+                    question.language,
+                    {
+                        "count": 0,
+                        "answerable_count": 0,
+                        "recall_hits": 0,
+                        "mrr_sum": 0.0,
+                        "unanswerable_count": 0,
+                        "abstained_count": 0,
+                    },
+                )
+                lang_bucket["count"] += 1
+
+                if question.answerable:
+                    answerable_count += 1
+                    lang_bucket["answerable_count"] += 1
+
+                    first_rank: int | None = None
+                    for rank, res in enumerate(response.results[:top_k], start=1):
+                        if _is_relevant_hit(res, question):
+                            first_rank = rank
+                            break
+
+                    if first_rank is not None:
+                        recall_hits += 1
+                        mrr_sum += 1.0 / first_rank
+                        lang_bucket["recall_hits"] += 1
+                        lang_bucket["mrr_sum"] += 1.0 / first_rank
+                else:
+                    unanswerable_count += 1
+                    lang_bucket["unanswerable_count"] += 1
+                    if len(response.results) == 0:
+                        abstained_count += 1
+                        lang_bucket["abstained_count"] += 1
+
+                pbar.update(1)
+
+            by_language: dict[str, dict[str, Any]] = {}
+            for lang, bucket in lang_stats.items():
+                entry: dict[str, Any] = {"count": bucket["count"]}
+                if bucket["answerable_count"] > 0:
+                    entry["recall_at_5"] = round(
+                        bucket["recall_hits"] / bucket["answerable_count"], 4
+                    )
+                    entry["mrr"] = round(
+                        bucket["mrr_sum"] / bucket["answerable_count"], 4
+                    )
+                if bucket["unanswerable_count"] > 0:
+                    entry["abstention_rate"] = round(
+                        bucket["abstained_count"] / bucket["unanswerable_count"], 4
+                    )
+                by_language[lang] = entry
+
+            mode_reports[mode] = {
+                "recall_at_5": round(recall_hits / answerable_count, 4)
+                if answerable_count
+                else 0.0,
+                "mrr": round(mrr_sum / answerable_count, 4) if answerable_count else 0.0,
+                "answerable_count": answerable_count,
+                "unanswerable_count": unanswerable_count,
+                "unanswerable_abstention_rate": round(
+                    abstained_count / unanswerable_count, 4
+                )
+                if unanswerable_count
+                else 1.0,
+                "by_language": by_language,
+            }
 
     comparison: dict[str, Any] = {}
     if "hybrid" in mode_reports:
@@ -1079,7 +1096,7 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
         questions = generate_synthetic_eval_questions()
         write_eval_dataset(args.generate_dataset, questions)
     elif args.dataset is not None:
-        questions = load_eval_dataset(args.dataset)
+        questions = load_eval_dataset(args.dataset, show_progress=True)
     elif args.synthetic:
         questions = generate_synthetic_eval_questions()
     else:
@@ -1089,7 +1106,7 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
                 f"Evaluation dataset not found at {default_dataset}. "
                 "Pass --synthetic or --dataset <path>."
             )
-        questions = load_eval_dataset(default_dataset)
+        questions = load_eval_dataset(default_dataset, show_progress=True)
 
     manager = MemoryManager.from_settings(
         runtime_settings,
@@ -1102,15 +1119,22 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
                 conversations=conversations,
                 segments=segments,
                 memories=memories,
+                show_progress=True,
             )
         elif args.curated_dir is not None:
-            load_into_manager(args.curated_dir, manager, recreate_collection=False)
+            load_into_manager(
+                args.curated_dir,
+                manager,
+                recreate_collection=False,
+                show_progress=True,
+            )
 
         report = evaluate_retrieval(
             manager,
             questions,
             top_k=args.top_k,
             modes=("hybrid", "dense", "keyword"),
+            show_progress=True,
         )
     finally:
         manager.close()

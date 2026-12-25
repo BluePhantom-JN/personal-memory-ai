@@ -11,6 +11,7 @@ import re
 from typing import Any, Sequence
 
 from pydantic import BaseModel, Field
+from tqdm import tqdm
 
 from app.schemas.memory import SparseEmbedding
 
@@ -515,7 +516,12 @@ class BaseEmbedder(ABC):
     dense_dim: int
 
     @abstractmethod
-    def encode_documents(self, texts: Sequence[str]) -> list[EmbeddingOutput]:
+    def encode_documents(
+        self,
+        texts: Sequence[str],
+        *,
+        show_progress: bool = False,
+    ) -> list[EmbeddingOutput]:
         """Encode a batch of document texts into dense and sparse embeddings."""
 
     @abstractmethod
@@ -571,32 +577,55 @@ class BGEM3Embedder(BaseEmbedder):
 
         return _build_sparse_embedding(aggregated)
 
-    def _encode_batch(self, texts: Sequence[str]) -> list[EmbeddingOutput]:
+    def _encode_batch(
+        self,
+        texts: Sequence[str],
+        *,
+        show_progress: bool = False,
+    ) -> list[EmbeddingOutput]:
         if not texts:
             return []
         model = self._load_model()
-        encoded = model.encode(
-            list(texts),
-            batch_size=self.batch_size,
-            return_dense=True,
-            return_sparse=True,
-            return_colbert_vecs=False,
-        )
-        dense_vecs = encoded["dense_vecs"]
-        lexical_list = encoded["lexical_weights"]
-
+        step = max(1, self.batch_size)
         outputs: list[EmbeddingOutput] = []
-        for raw_dense, raw_sparse in zip(dense_vecs, lexical_list):
-            dense_list = [float(x) for x in raw_dense][: self.dense_dim]
-            if len(dense_list) < self.dense_dim:
-                dense_list.extend([0.0] * (self.dense_dim - len(dense_list)))
-            dense_normed = _l2_normalize_dense(dense_list)
-            sparse = self._lexical_dict_to_sparse(raw_sparse)
-            outputs.append(EmbeddingOutput(dense=dense_normed, sparse=sparse))
+
+        with tqdm(
+            total=len(texts),
+            desc="Embedding documents (BGE-M3)",
+            unit="doc",
+            leave=False,
+            dynamic_ncols=True,
+            disable=not show_progress,
+        ) as pbar:
+            for i in range(0, len(texts), step):
+                batch = list(texts[i : i + step])
+                encoded = model.encode(
+                    batch,
+                    batch_size=self.batch_size,
+                    return_dense=True,
+                    return_sparse=True,
+                    return_colbert_vecs=False,
+                )
+                dense_vecs = encoded["dense_vecs"]
+                lexical_list = encoded["lexical_weights"]
+
+                for raw_dense, raw_sparse in zip(dense_vecs, lexical_list):
+                    dense_list = [float(x) for x in raw_dense][: self.dense_dim]
+                    if len(dense_list) < self.dense_dim:
+                        dense_list.extend([0.0] * (self.dense_dim - len(dense_list)))
+                    dense_normed = _l2_normalize_dense(dense_list)
+                    sparse = self._lexical_dict_to_sparse(raw_sparse)
+                    outputs.append(EmbeddingOutput(dense=dense_normed, sparse=sparse))
+                pbar.update(len(batch))
         return outputs
 
-    def encode_documents(self, texts: Sequence[str]) -> list[EmbeddingOutput]:
-        return self._encode_batch(texts)
+    def encode_documents(
+        self,
+        texts: Sequence[str],
+        *,
+        show_progress: bool = False,
+    ) -> list[EmbeddingOutput]:
+        return self._encode_batch(texts, show_progress=show_progress)
 
     def encode_query(self, text: str) -> EmbeddingOutput:
         if not text or not text.strip():
@@ -670,8 +699,24 @@ class LocalMultilingualEmbedder(BaseEmbedder):
             sparse=sparse,
         )
 
-    def encode_documents(self, texts: Sequence[str]) -> list[EmbeddingOutput]:
-        return [self._encode_single(text) for text in texts]
+    def encode_documents(
+        self,
+        texts: Sequence[str],
+        *,
+        show_progress: bool = False,
+    ) -> list[EmbeddingOutput]:
+        return [
+            self._encode_single(text)
+            for text in tqdm(
+                texts,
+                desc="Embedding documents (local)",
+                unit="doc",
+                leave=False,
+                dynamic_ncols=True,
+                mininterval=0.2,
+                disable=not show_progress,
+            )
+        ]
 
     def encode_query(self, text: str) -> EmbeddingOutput:
         return self._encode_single(text)
