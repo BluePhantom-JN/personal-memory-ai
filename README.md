@@ -4,7 +4,7 @@ Private, local-first, multilingual (Tamil / English / Tamil-English mixed) perso
 
 ## Environment Profile
 - **Local Machine:** Intel Core i7-8650U, 16 GB RAM, CPU-only (~183 GB free) — runs FastAPI, MongoDB, Qdrant, FFmpeg normalization, and Angular UI.
-- **Google Colab (GPU):** Runs heavy ML workloads — `pyannote.audio` diarization (`num_speakers=2`), dual ASR benchmarking (`faster-whisper` vs. AI4Bharat Indic ASR), optional `LoRA / QLoRA` fine-tuning, and Tamil TTS evaluation.
+- **Google Colab (GPU) and Kaggle (GPU T4 x 2):** Runs heavy ML workloads — `pyannote.audio` diarization (`num_speakers=2`), dual ASR benchmarking (`faster-whisper` vs. AI4Bharat Indic ASR), optional `LoRA / QLoRA` fine-tuning, and Tamil TTS evaluation.
 - **Users:** Single-user private app (`127.0.0.1`-only database bindings).
 
 ## Phase Status
