@@ -14,6 +14,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from tqdm import tqdm
+
 AUDIO_EXTENSIONS = {".mp3", ".wav", ".m4a", ".opus", ".ogg", ".flac", ".aac"}
 TEXT_EXTENSIONS = {".txt", ".json", ".csv"}
 
@@ -83,11 +85,17 @@ def inspect_text(path: Path) -> dict[str, Any]:
         return {"error": str(exc)}
 
 
-def build_inventory(raw_audio_dir: Path, raw_text_dir: Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+def build_inventory(
+    raw_audio_dir: Path,
+    raw_text_dir: Path,
+    *,
+    show_progress: bool = True,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     records: list[dict[str, Any]] = []
     seen_hashes: dict[str, str] = {}
     duplicates: list[dict[str, str]] = []
 
+    candidates: list[tuple[str, Path]] = []
     for kind, root, allowed_exts in (
         ("audio", raw_audio_dir, AUDIO_EXTENSIONS),
         ("text", raw_text_dir, TEXT_EXTENSIONS),
@@ -97,10 +105,21 @@ def build_inventory(raw_audio_dir: Path, raw_text_dir: Path) -> tuple[list[dict[
         for file_path in sorted(p for p in root.rglob("*") if p.is_file()):
             if file_path.name == ".gitkeep":
                 continue
-            ext = file_path.suffix.lower()
-            if ext not in allowed_exts:
+            if file_path.suffix.lower() not in allowed_exts:
                 continue
+            candidates.append((kind, file_path))
 
+    audio_count = 0
+    text_count = 0
+    with tqdm(
+        candidates,
+        desc="Inventorying raw files",
+        unit="file",
+        dynamic_ncols=True,
+        disable=not show_progress,
+    ) as pbar:
+        for kind, file_path in pbar:
+            ext = file_path.suffix.lower()
             file_hash = sha256_file(file_path)
             rel_path = str(file_path.as_posix())
             is_duplicate = file_hash in seen_hashes
@@ -120,10 +139,18 @@ def build_inventory(raw_audio_dir: Path, raw_text_dir: Path) -> tuple[list[dict[
             }
             if kind == "audio":
                 record["metadata"] = probe_audio(file_path)
+                audio_count += 1
             else:
                 record["metadata"] = inspect_text(file_path)
+                text_count += 1
 
             records.append(record)
+            pbar.set_postfix(
+                audio=audio_count,
+                text=text_count,
+                dupes=len(duplicates),
+                refresh=False,
+            )
 
     audio_records = [r for r in records if r["kind"] == "audio"]
     text_records = [r for r in records if r["kind"] == "text"]

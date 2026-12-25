@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from tqdm import tqdm
 
 from app.core.config import Settings
 from app.ingestion.text_processor import detect_language
@@ -139,6 +140,7 @@ class FasterWhisperASRBackend(BaseASRBackend):
         *,
         filename: str | None = None,
         language_hint: str | None = None,
+        show_progress: bool = False,
     ) -> TranscriptionResult:
         wav_bytes = normalize_audio_to_wav_bytes(
             audio_bytes, filename=filename, sample_rate=self.sample_rate
@@ -155,7 +157,14 @@ class FasterWhisperASRBackend(BaseASRBackend):
             raw_segments, info = model.transcribe(str(tmp_wav), language=whisper_lang)
             segments_out: list[dict[str, Any]] = []
             texts: list[str] = []
-            for seg in raw_segments:
+            for seg in tqdm(
+                raw_segments,
+                desc="Whisper decoding",
+                unit="seg",
+                leave=False,
+                dynamic_ncols=True,
+                disable=not show_progress,
+            ):
                 seg_text = str(getattr(seg, "text", "")).strip()
                 if seg_text:
                     texts.append(seg_text)

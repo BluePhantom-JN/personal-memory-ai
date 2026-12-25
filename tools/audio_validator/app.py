@@ -25,6 +25,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
+from tqdm import tqdm
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -67,12 +68,21 @@ def _safe_resolve_under(base: Path, target: Path) -> Path:
     return resolved_target
 
 
-def load_jsonl(path: Path) -> list[dict[str, Any]]:
+def load_jsonl(path: Path, *, show_progress: bool = False) -> list[dict[str, Any]]:
     if not path.exists():
         return []
     rows: list[dict[str, Any]] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
+    lines = path.read_text(encoding="utf-8").splitlines()
+    for raw in tqdm(
+        lines,
+        desc=f"Loading {path.name}",
+        unit="line",
+        leave=False,
+        dynamic_ncols=True,
+        mininterval=0.2,
+        disable=not show_progress,
+    ):
+        line = raw.strip()
         if line:
             rows.append(json.loads(line))
     return rows
@@ -87,13 +97,26 @@ def write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
     tmp.replace(path)
 
 
-def discover_audio_files(audio_dirs: list[Path]) -> dict[str, Path]:
+def discover_audio_files(
+    audio_dirs: list[Path],
+    *,
+    show_progress: bool = False,
+) -> dict[str, Path]:
     found: dict[str, Path] = {}
+    wavs: list[Path] = []
     for directory in audio_dirs:
-        if not directory.exists():
-            continue
-        for wav in sorted(directory.rglob("*.wav")):
-            found.setdefault(wav.name, wav)
+        if directory.exists():
+            wavs.extend(sorted(directory.rglob("*.wav")))
+    for wav in tqdm(
+        wavs,
+        desc="Indexing audio files",
+        unit="file",
+        leave=False,
+        dynamic_ncols=True,
+        mininterval=0.2,
+        disable=not show_progress,
+    ):
+        found.setdefault(wav.name, wav)
     return found
 
 
@@ -137,9 +160,16 @@ def slice_wav_bytes(wav_path: Path, start: float, end: float, pad: float = 0.0) 
 
 
 class ValidatorState:
-    def __init__(self, jsonl_path: Path | None, audio_dirs: list[Path]) -> None:
+    def __init__(
+        self,
+        jsonl_path: Path | None,
+        audio_dirs: list[Path],
+        *,
+        show_progress: bool = False,
+    ) -> None:
         self.audio_dirs = audio_dirs
-        self.audio_map = discover_audio_files(audio_dirs)
+        self.show_progress = show_progress
+        self.audio_map = discover_audio_files(audio_dirs, show_progress=show_progress)
         self.data_dir = DEFAULT_INTERMEDIATE
         self.jsonl_path = self._pick_default_jsonl(jsonl_path)
         self.meta_dir = self.jsonl_path.parent if self.jsonl_path else (DEFAULT_INTERMEDIATE / "pilot_outputs")
@@ -180,11 +210,13 @@ class ValidatorState:
         return self.meta_dir / "speaker_mappings.json"
 
     def reload(self) -> None:
-        self.audio_map = discover_audio_files(self.audio_dirs)
+        self.audio_map = discover_audio_files(
+            self.audio_dirs, show_progress=self.show_progress
+        )
         if self.jsonl_path and self.jsonl_path.exists():
             self.meta_dir = self.jsonl_path.parent
             self.out_path = self._derive_out_path(self.jsonl_path)
-            self.rows = load_jsonl(self.jsonl_path)
+            self.rows = load_jsonl(self.jsonl_path, show_progress=self.show_progress)
         else:
             self.rows = []
 
@@ -235,9 +267,18 @@ class ValidatorState:
         self.reload()
 
 
-def create_app(jsonl_path: Path | None = None, audio_dirs: list[Path] | None = None) -> FastAPI:
+def create_app(
+    jsonl_path: Path | None = None,
+    audio_dirs: list[Path] | None = None,
+    *,
+    show_progress: bool = False,
+) -> FastAPI:
     app = FastAPI(title="Mother AI — Audio Validator", version="1.0.0")
-    state = ValidatorState(jsonl_path=jsonl_path, audio_dirs=audio_dirs or DEFAULT_AUDIO_DIRS)
+    state = ValidatorState(
+        jsonl_path=jsonl_path,
+        audio_dirs=audio_dirs or DEFAULT_AUDIO_DIRS,
+        show_progress=show_progress,
+    )
     app.state.validator = state
 
     @app.get("/")
@@ -386,7 +427,7 @@ def main() -> None:
     if args.audio_dir:
         audio_dirs = args.audio_dir + audio_dirs
 
-    app = create_app(jsonl_path=args.jsonl, audio_dirs=audio_dirs)
+    app = create_app(jsonl_path=args.jsonl, audio_dirs=audio_dirs, show_progress=True)
     print(f"Mother AI Audio Validator -> http://{args.host}:{args.port}")
     uvicorn.run(app, host=args.host, port=args.port)
 

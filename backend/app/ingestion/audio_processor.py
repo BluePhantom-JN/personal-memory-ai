@@ -17,6 +17,8 @@ import wave
 from pathlib import Path
 from typing import Any
 
+from tqdm import tqdm
+
 from app.ingestion.inventory import AUDIO_EXTENSIONS
 
 
@@ -119,6 +121,8 @@ def select_pilot_files(
     quality_records: list[dict[str, Any]],
     target_minutes: float,
     pilot_dir: Path,
+    *,
+    show_progress: bool = True,
 ) -> list[dict[str, Any]]:
     """Copy a deterministic pilot subset totaling roughly target_minutes into pilot_dir."""
     pilot_dir.mkdir(parents=True, exist_ok=True)
@@ -131,20 +135,30 @@ def select_pilot_files(
         quality_records,
         key=lambda r: (bool(r.get("error")), len(r.get("flags", [])), r.get("path", "")),
     )
-    for rec in ordered:
-        if rec.get("error"):
-            continue
-        dur = float(rec.get("duration_sec", 0.0))
-        if dur <= 0:
-            continue
-        if acc_sec >= target_sec:
-            break
-        src = Path(rec["path"])
-        dst = pilot_dir / src.name
-        if not dst.exists():
-            shutil.copy2(src, dst)
-        selected.append({"source": rec["path"], "pilot_copy": str(dst.as_posix()), "duration_sec": dur})
-        acc_sec += dur
+    with tqdm(
+        total=round(max(target_minutes, 0.0), 2),
+        desc="Selecting pilot audio",
+        unit="min",
+        dynamic_ncols=True,
+        disable=not show_progress or target_minutes <= 0,
+    ) as pbar:
+        for rec in ordered:
+            if rec.get("error"):
+                continue
+            dur = float(rec.get("duration_sec", 0.0))
+            if dur <= 0:
+                continue
+            if acc_sec >= target_sec:
+                break
+            src = Path(rec["path"])
+            dst = pilot_dir / src.name
+            if not dst.exists():
+                shutil.copy2(src, dst)
+            selected.append({"source": rec["path"], "pilot_copy": str(dst.as_posix()), "duration_sec": dur})
+            acc_sec += dur
+            pbar.n = min(pbar.total, round(acc_sec / 60.0, 2))
+            pbar.set_postfix(files=len(selected), refresh=False)
+            pbar.refresh()
 
     return selected
 
@@ -155,6 +169,8 @@ def process_directory(
     sample_rate: int = 16000,
     channels: int = 1,
     overwrite: bool = False,
+    *,
+    show_progress: bool = True,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     norm_results: list[dict[str, Any]] = []
     quality_results: list[dict[str, Any]] = []
@@ -162,15 +178,42 @@ def process_directory(
     if not raw_audio_dir.exists():
         return norm_results, quality_results
 
-    for src in sorted(p for p in raw_audio_dir.rglob("*") if p.is_file()):
-        if src.suffix.lower() not in AUDIO_EXTENSIONS:
-            continue
-        rel = src.relative_to(raw_audio_dir).with_suffix(".wav")
-        dst = normalized_dir / rel
-        res = normalize_audio_file(src, dst, sample_rate=sample_rate, channels=channels, overwrite=overwrite)
-        norm_results.append(res)
-        if res["status"] in {"normalized", "skipped"} and dst.exists():
-            quality_results.append(assess_wav_quality(dst))
+    audio_files = [
+        src
+        for src in sorted(p for p in raw_audio_dir.rglob("*") if p.is_file())
+        if src.suffix.lower() in AUDIO_EXTENSIONS
+    ]
+    normalized_count = 0
+    skipped_count = 0
+    error_count = 0
+
+    with tqdm(
+        audio_files,
+        desc="Normalizing audio",
+        unit="file",
+        dynamic_ncols=True,
+        disable=not show_progress,
+    ) as pbar:
+        for src in pbar:
+            rel = src.relative_to(raw_audio_dir).with_suffix(".wav")
+            dst = normalized_dir / rel
+            res = normalize_audio_file(src, dst, sample_rate=sample_rate, channels=channels, overwrite=overwrite)
+            norm_results.append(res)
+            status = res["status"]
+            if status == "normalized":
+                normalized_count += 1
+            elif status == "skipped":
+                skipped_count += 1
+            else:
+                error_count += 1
+            if status in {"normalized", "skipped"} and dst.exists():
+                quality_results.append(assess_wav_quality(dst))
+            pbar.set_postfix(
+                norm=normalized_count,
+                skip=skipped_count,
+                err=error_count,
+                refresh=False,
+            )
 
     return norm_results, quality_results
 

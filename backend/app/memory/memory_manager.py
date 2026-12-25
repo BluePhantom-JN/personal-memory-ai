@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any, Callable, Mapping, Sequence
 
+from tqdm import tqdm
+
 from app.core.config import Settings, get_settings
 from app.database.mongodb import MongoStore, create_mongo_store
 from app.database.qdrant import QdrantVectorStore
@@ -136,6 +138,8 @@ class MemoryManager:
         conversation_id: str,
         conversation: ConversationRecord | Mapping[str, Any] | None = None,
         segments: Sequence[SegmentRecord | Mapping[str, Any]] | None = None,
+        *,
+        show_progress: bool = False,
     ) -> int:
         """Delete stale chunks for a conversation, re-chunk non-generated turns, and index."""
         self.qdrant.delete_conversation_chunks(conversation_id)
@@ -167,14 +171,24 @@ class MemoryManager:
         if not chunks:
             return 0
 
-        encoded = self.embedder.encode_documents([chunk.text for chunk in chunks])
+        encoded = self.embedder.encode_documents(
+            [chunk.text for chunk in chunks],
+            show_progress=show_progress,
+        )
         dense_vectors = [item.dense for item in encoded]
         sparse_vectors = [item.sparse for item in encoded]
-        return self.qdrant.upsert_chunks(chunks, dense_vectors, sparse_vectors)
+        return self.qdrant.upsert_chunks(
+            chunks,
+            dense_vectors,
+            sparse_vectors,
+            show_progress=show_progress,
+        )
 
     def index_memories(
         self,
         memories: Sequence[MemoryRecord | Mapping[str, Any]],
+        *,
+        show_progress: bool = False,
     ) -> int:
         """Embed and upsert non-generated MemoryRecord items into Qdrant."""
         if not memories:
@@ -194,10 +208,18 @@ class MemoryManager:
         if not eligible:
             return 0
 
-        encoded = self.embedder.encode_documents([mem.description for mem in eligible])
+        encoded = self.embedder.encode_documents(
+            [mem.description for mem in eligible],
+            show_progress=show_progress,
+        )
         dense_vectors = [item.dense for item in encoded]
         sparse_vectors = [item.sparse for item in encoded]
-        return self.qdrant.upsert_memories(eligible, dense_vectors, sparse_vectors)
+        return self.qdrant.upsert_memories(
+            eligible,
+            dense_vectors,
+            sparse_vectors,
+            show_progress=show_progress,
+        )
 
     def ingest_dataset(
         self,
@@ -205,6 +227,8 @@ class MemoryManager:
         segments: Sequence[SegmentRecord | Mapping[str, Any]],
         memories: Sequence[MemoryRecord | Mapping[str, Any]] = (),
         observations: Sequence[PersonalityObservationRecord | Mapping[str, Any]] = (),
+        *,
+        show_progress: bool = True,
     ) -> dict[str, int]:
         """Upsert all 4 collections into MongoDB and index chunks + memories into Qdrant."""
         self.mongo.ensure_indexes()
@@ -226,10 +250,18 @@ class MemoryManager:
             for o in observations
         ]
 
-        conv_count = self.mongo.upsert_conversations(conv_records)
-        seg_count = self.mongo.upsert_segments(seg_records)
-        mem_count = self.mongo.upsert_memories(mem_records)
-        obs_count = self.mongo.upsert_personality_observations(obs_records)
+        conv_count = self.mongo.upsert_conversations(
+            conv_records, show_progress=show_progress
+        )
+        seg_count = self.mongo.upsert_segments(
+            seg_records, show_progress=show_progress
+        )
+        mem_count = self.mongo.upsert_memories(
+            mem_records, show_progress=show_progress
+        )
+        obs_count = self.mongo.upsert_personality_observations(
+            obs_records, show_progress=show_progress
+        )
 
         conv_map = {c.conversation_id: c for c in conv_records}
         segs_by_conv: dict[str, list[SegmentRecord]] = defaultdict(list)
@@ -240,14 +272,23 @@ class MemoryManager:
             dict.fromkeys([*conv_map.keys(), *segs_by_conv.keys()])
         )
         chunks_indexed = 0
-        for cid in all_conv_ids:
-            chunks_indexed += self.index_conversation(
-                cid,
-                conversation=conv_map.get(cid),
-                segments=segs_by_conv.get(cid, []),
-            )
+        with tqdm(
+            all_conv_ids,
+            desc="Chunking & indexing conversations",
+            unit="conv",
+            dynamic_ncols=True,
+            disable=not show_progress,
+        ) as pbar:
+            for cid in pbar:
+                chunks_indexed += self.index_conversation(
+                    cid,
+                    conversation=conv_map.get(cid),
+                    segments=segs_by_conv.get(cid, []),
+                    show_progress=False,
+                )
+                pbar.set_postfix(chunks=chunks_indexed, refresh=False)
 
-        memories_indexed = self.index_memories(mem_records)
+        memories_indexed = self.index_memories(mem_records, show_progress=show_progress)
 
         return {
             "conversations": conv_count,

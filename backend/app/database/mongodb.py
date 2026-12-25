@@ -9,6 +9,7 @@ from typing import Any, Mapping, Protocol, Sequence, runtime_checkable
 
 from pydantic import BaseModel
 from pymongo import ASCENDING, MongoClient, ReplaceOne
+from tqdm import tqdm
 
 from app.schemas.memory import MemoryType, normalize_memory_type
 
@@ -41,19 +42,31 @@ class MongoStore(Protocol):
     def ensure_indexes(self) -> None: ...
 
     def upsert_conversations(
-        self, records: Sequence[BaseModel | Mapping[str, Any]]
+        self,
+        records: Sequence[BaseModel | Mapping[str, Any]],
+        *,
+        show_progress: bool = False,
     ) -> int: ...
 
     def upsert_segments(
-        self, records: Sequence[BaseModel | Mapping[str, Any]]
+        self,
+        records: Sequence[BaseModel | Mapping[str, Any]],
+        *,
+        show_progress: bool = False,
     ) -> int: ...
 
     def upsert_memories(
-        self, records: Sequence[BaseModel | Mapping[str, Any]]
+        self,
+        records: Sequence[BaseModel | Mapping[str, Any]],
+        *,
+        show_progress: bool = False,
     ) -> int: ...
 
     def upsert_personality_observations(
-        self, records: Sequence[BaseModel | Mapping[str, Any]]
+        self,
+        records: Sequence[BaseModel | Mapping[str, Any]],
+        *,
+        show_progress: bool = False,
     ) -> int: ...
 
     def list_conversations(
@@ -142,6 +155,9 @@ class PyMongoStore:
         collection: Any,
         records: Sequence[BaseModel | Mapping[str, Any]],
         key_field: str,
+        *,
+        batch_size: int = 1000,
+        show_progress: bool = False,
     ) -> int:
         if not records:
             return 0
@@ -149,29 +165,72 @@ class PyMongoStore:
         ops = [
             ReplaceOne({key_field: doc[key_field]}, doc, upsert=True) for doc in docs
         ]
-        collection.bulk_write(ops, ordered=False)
+        step = max(1, batch_size)
+        col_name = getattr(collection, "name", key_field)
+        with tqdm(
+            total=len(ops),
+            desc=f"MongoDB upsert ({col_name})",
+            unit="doc",
+            leave=False,
+            dynamic_ncols=True,
+            disable=not show_progress,
+        ) as pbar:
+            for i in range(0, len(ops), step):
+                batch = ops[i : i + step]
+                collection.bulk_write(batch, ordered=False)
+                pbar.update(len(batch))
         return len(docs)
 
     def upsert_conversations(
-        self, records: Sequence[BaseModel | Mapping[str, Any]]
-    ) -> int:
-        return self._bulk_upsert(self.conversations, records, "conversation_id")
-
-    def upsert_segments(
-        self, records: Sequence[BaseModel | Mapping[str, Any]]
-    ) -> int:
-        return self._bulk_upsert(self.segments, records, "segment_id")
-
-    def upsert_memories(
-        self, records: Sequence[BaseModel | Mapping[str, Any]]
-    ) -> int:
-        return self._bulk_upsert(self.memories, records, "memory_id")
-
-    def upsert_personality_observations(
-        self, records: Sequence[BaseModel | Mapping[str, Any]]
+        self,
+        records: Sequence[BaseModel | Mapping[str, Any]],
+        *,
+        show_progress: bool = False,
     ) -> int:
         return self._bulk_upsert(
-            self.personality_observations, records, "observation_id"
+            self.conversations,
+            records,
+            "conversation_id",
+            show_progress=show_progress,
+        )
+
+    def upsert_segments(
+        self,
+        records: Sequence[BaseModel | Mapping[str, Any]],
+        *,
+        show_progress: bool = False,
+    ) -> int:
+        return self._bulk_upsert(
+            self.segments,
+            records,
+            "segment_id",
+            show_progress=show_progress,
+        )
+
+    def upsert_memories(
+        self,
+        records: Sequence[BaseModel | Mapping[str, Any]],
+        *,
+        show_progress: bool = False,
+    ) -> int:
+        return self._bulk_upsert(
+            self.memories,
+            records,
+            "memory_id",
+            show_progress=show_progress,
+        )
+
+    def upsert_personality_observations(
+        self,
+        records: Sequence[BaseModel | Mapping[str, Any]],
+        *,
+        show_progress: bool = False,
+    ) -> int:
+        return self._bulk_upsert(
+            self.personality_observations,
+            records,
+            "observation_id",
+            show_progress=show_progress,
         )
 
     def list_conversations(
@@ -299,35 +358,75 @@ class InMemoryMongoStore:
         store: dict[str, dict[str, Any]],
         records: Sequence[BaseModel | Mapping[str, Any]],
         key_field: str,
+        *,
+        show_progress: bool = False,
     ) -> int:
         if not records:
             return 0
         docs = [_serialize_record(rec, key_field) for rec in records]
         with self._lock:
-            for doc in docs:
+            for doc in tqdm(
+                docs,
+                desc=f"Store upsert ({key_field})",
+                unit="doc",
+                leave=False,
+                dynamic_ncols=True,
+                mininterval=0.2,
+                disable=not show_progress,
+            ):
                 store[doc[key_field]] = copy.deepcopy(doc)
         return len(docs)
 
     def upsert_conversations(
-        self, records: Sequence[BaseModel | Mapping[str, Any]]
-    ) -> int:
-        return self._upsert_into(self._conversations, records, "conversation_id")
-
-    def upsert_segments(
-        self, records: Sequence[BaseModel | Mapping[str, Any]]
-    ) -> int:
-        return self._upsert_into(self._segments, records, "segment_id")
-
-    def upsert_memories(
-        self, records: Sequence[BaseModel | Mapping[str, Any]]
-    ) -> int:
-        return self._upsert_into(self._memories, records, "memory_id")
-
-    def upsert_personality_observations(
-        self, records: Sequence[BaseModel | Mapping[str, Any]]
+        self,
+        records: Sequence[BaseModel | Mapping[str, Any]],
+        *,
+        show_progress: bool = False,
     ) -> int:
         return self._upsert_into(
-            self._personality_observations, records, "observation_id"
+            self._conversations,
+            records,
+            "conversation_id",
+            show_progress=show_progress,
+        )
+
+    def upsert_segments(
+        self,
+        records: Sequence[BaseModel | Mapping[str, Any]],
+        *,
+        show_progress: bool = False,
+    ) -> int:
+        return self._upsert_into(
+            self._segments,
+            records,
+            "segment_id",
+            show_progress=show_progress,
+        )
+
+    def upsert_memories(
+        self,
+        records: Sequence[BaseModel | Mapping[str, Any]],
+        *,
+        show_progress: bool = False,
+    ) -> int:
+        return self._upsert_into(
+            self._memories,
+            records,
+            "memory_id",
+            show_progress=show_progress,
+        )
+
+    def upsert_personality_observations(
+        self,
+        records: Sequence[BaseModel | Mapping[str, Any]],
+        *,
+        show_progress: bool = False,
+    ) -> int:
+        return self._upsert_into(
+            self._personality_observations,
+            records,
+            "observation_id",
+            show_progress=show_progress,
         )
 
     def list_conversations(

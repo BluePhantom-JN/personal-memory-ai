@@ -8,6 +8,7 @@ from typing import Any, Mapping, Sequence
 import uuid
 
 from qdrant_client import QdrantClient, models
+from tqdm import tqdm
 
 from app.schemas.memory import (
     ConversationChunk,
@@ -152,6 +153,35 @@ class QdrantVectorStore:
                 wait=True,
             )
 
+    def _upsert_points_batched(
+        self,
+        points: list[models.PointStruct],
+        *,
+        batch_size: int,
+        desc: str,
+        show_progress: bool,
+    ) -> int:
+        step = max(1, batch_size)
+        with self._lock:
+            self.ensure_collection(recreate=False)
+            with tqdm(
+                total=len(points),
+                desc=desc,
+                unit="point",
+                leave=False,
+                dynamic_ncols=True,
+                disable=not show_progress,
+            ) as pbar:
+                for i in range(0, len(points), step):
+                    batch = points[i : i + step]
+                    self.client.upsert(
+                        collection_name=self.collection_name,
+                        points=batch,
+                        wait=True,
+                    )
+                    pbar.update(len(batch))
+        return len(points)
+
     def upsert_chunks(
         self,
         chunks: Sequence[ConversationChunk | Mapping[str, Any]],
@@ -160,6 +190,8 @@ class QdrantVectorStore:
             SparseEmbedding | models.SparseVector | Mapping[str, Any]
         ],
         batch_size: int = 64,
+        *,
+        show_progress: bool = False,
     ) -> int:
         if len(chunks) != len(dense_vectors) or len(chunks) != len(sparse_vectors):
             raise ValueError(
@@ -224,15 +256,12 @@ class QdrantVectorStore:
                 )
             )
 
-        with self._lock:
-            self.ensure_collection(recreate=False)
-            for i in range(0, len(points), max(1, batch_size)):
-                self.client.upsert(
-                    collection_name=self.collection_name,
-                    points=points[i : i + max(1, batch_size)],
-                    wait=True,
-                )
-        return len(points)
+        return self._upsert_points_batched(
+            points,
+            batch_size=batch_size,
+            desc="Qdrant upsert (chunks)",
+            show_progress=show_progress,
+        )
 
     def upsert_memories(
         self,
@@ -242,6 +271,8 @@ class QdrantVectorStore:
             SparseEmbedding | models.SparseVector | Mapping[str, Any]
         ],
         batch_size: int = 64,
+        *,
+        show_progress: bool = False,
     ) -> int:
         if len(memories) != len(dense_vectors) or len(memories) != len(sparse_vectors):
             raise ValueError(
@@ -307,15 +338,12 @@ class QdrantVectorStore:
                 )
             )
 
-        with self._lock:
-            self.ensure_collection(recreate=False)
-            for i in range(0, len(points), max(1, batch_size)):
-                self.client.upsert(
-                    collection_name=self.collection_name,
-                    points=points[i : i + max(1, batch_size)],
-                    wait=True,
-                )
-        return len(points)
+        return self._upsert_points_batched(
+            points,
+            batch_size=batch_size,
+            desc="Qdrant upsert (memories)",
+            show_progress=show_progress,
+        )
 
     def _build_filter(
         self, filters: SearchFilters | None

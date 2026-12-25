@@ -14,6 +14,7 @@ from typing import Any
 import uuid
 
 import httpx
+from tqdm import tqdm
 
 from app.core.config import Settings, get_settings
 from app.ingestion.text_processor import detect_language
@@ -442,19 +443,34 @@ def main(argv: list[str] | None = None) -> None:
     ref_path = args.reference_audio or settings.voice_default_reference_audio
 
     try:
-        backend = create_tts_backend(settings, override=args.backend)
-        result = backend.synthesize(
-            args.text,
-            language=args.language,
-            reference_audio_path=ref_path,
-        )
-        audio_id, wav_path, json_path = save_synthesized_audio(
-            result,
-            settings.voice_output_dir,
-            source_text=args.text.strip(),
-            settings=settings,
-            output_wav_path=args.out,
-        )
+        with tqdm(
+            total=3,
+            desc="TTS synthesis",
+            unit="step",
+            leave=False,
+            dynamic_ncols=True,
+        ) as pbar:
+            pbar.set_postfix_str("init backend", refresh=False)
+            backend = create_tts_backend(settings, override=args.backend)
+            pbar.update(1)
+
+            pbar.set_postfix_str("synthesizing", refresh=False)
+            result = backend.synthesize(
+                args.text,
+                language=args.language,
+                reference_audio_path=ref_path,
+            )
+            pbar.update(1)
+
+            pbar.set_postfix_str("saving wav", refresh=False)
+            audio_id, wav_path, json_path = save_synthesized_audio(
+                result,
+                settings.voice_output_dir,
+                source_text=args.text.strip(),
+                settings=settings,
+                output_wav_path=args.out,
+            )
+            pbar.update(1)
     except (
         AudioValidationError,
         AudioFormatError,

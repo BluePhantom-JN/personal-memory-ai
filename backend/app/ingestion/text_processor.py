@@ -13,6 +13,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from tqdm import tqdm
+
 # Android: 12/05/24, 9:30 pm - Name: Message
 _ANDROID_RE = re.compile(
     r"^(\d{1,2}/\d{1,2}/\d{2,4}),?\s+(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[apAP][mM])?)\s*-\s*([^:]+):\s*(.*)$"
@@ -68,12 +70,22 @@ def parse_whatsapp_file(
     conversation_id: str,
     mother_name: str | None = None,
     son_name: str | None = None,
+    *,
+    show_progress: bool = True,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     raw_lines = txt_path.read_text(encoding="utf-8", errors="replace").splitlines()
     messages: list[dict[str, Any]] = []
     current: dict[str, Any] | None = None
 
-    for raw_line in raw_lines:
+    for raw_line in tqdm(
+        raw_lines,
+        desc="Parsing WhatsApp lines",
+        unit="line",
+        leave=False,
+        dynamic_ncols=True,
+        mininterval=0.2,
+        disable=not show_progress,
+    ):
         line = raw_line.lstrip("\ufeff\u200e").rstrip()
         match = _ANDROID_RE.match(line) or _IOS_RE.match(line)
         if match:
@@ -163,16 +175,24 @@ def main() -> None:
     all_segments: list[dict[str, Any]] = []
 
     txt_files = sorted(args.raw_text.rglob("*.txt")) if args.raw_text.exists() else []
-    for idx, txt_path in enumerate(txt_files, start=1):
-        conv_id = f"wa_{idx:04d}"
-        conv, segs = parse_whatsapp_file(
-            txt_path,
-            conversation_id=conv_id,
-            mother_name=args.mother_name,
-            son_name=args.son_name,
-        )
-        conversations.append(conv)
-        all_segments.extend(segs)
+    with tqdm(
+        txt_files,
+        desc="Parsing WhatsApp chats",
+        unit="file",
+        dynamic_ncols=True,
+    ) as pbar:
+        for idx, txt_path in enumerate(pbar, start=1):
+            conv_id = f"wa_{idx:04d}"
+            conv, segs = parse_whatsapp_file(
+                txt_path,
+                conversation_id=conv_id,
+                mother_name=args.mother_name,
+                son_name=args.son_name,
+                show_progress=True,
+            )
+            conversations.append(conv)
+            all_segments.extend(segs)
+            pbar.set_postfix(msgs=len(all_segments), refresh=False)
 
     write_jsonl(args.out_dir / "whatsapp_conversations.jsonl", conversations)
     write_jsonl(args.out_dir / "whatsapp_segments.jsonl", all_segments)

@@ -8,6 +8,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from tqdm import tqdm
+
 from app.core.config import Settings, get_settings
 from app.ingestion.dataset_validator import load_jsonl
 from app.memory.memory_manager import MemoryManager
@@ -78,6 +80,8 @@ def _synthesize_conversation(
 
 def load_curated_dataset(
     curated_dir: Path,
+    *,
+    show_progress: bool = True,
 ) -> tuple[
     list[dict[str, Any]],
     list[dict[str, Any]],
@@ -86,28 +90,33 @@ def load_curated_dataset(
 ]:
     """Load curated JSONL files, skipping missing files and synthesizing missing metadata."""
     raw_conversations: list[dict[str, Any]] = []
-    for filename in CONVERSATION_FILES:
-        path = curated_dir / filename
-        if path.exists():
-            raw_conversations.extend(load_jsonl(path))
-
     raw_segments: list[dict[str, Any]] = []
-    for filename in SEGMENT_FILES:
-        path = curated_dir / filename
-        if path.exists():
-            raw_segments.extend(load_jsonl(path))
-
     raw_memories: list[dict[str, Any]] = []
-    for filename in MEMORY_FILES:
-        path = curated_dir / filename
-        if path.exists():
-            raw_memories.extend(load_jsonl(path))
-
     raw_observations: list[dict[str, Any]] = []
-    for filename in OBSERVATION_FILES:
-        path = curated_dir / filename
-        if path.exists():
-            raw_observations.extend(load_jsonl(path))
+
+    file_groups: tuple[tuple[tuple[str, ...], list[dict[str, Any]]], ...] = (
+        (CONVERSATION_FILES, raw_conversations),
+        (SEGMENT_FILES, raw_segments),
+        (MEMORY_FILES, raw_memories),
+        (OBSERVATION_FILES, raw_observations),
+    )
+    existing_files: list[tuple[Path, list[dict[str, Any]]]] = [
+        (curated_dir / filename, bucket)
+        for filenames, bucket in file_groups
+        for filename in filenames
+        if (curated_dir / filename).exists()
+    ]
+
+    with tqdm(
+        existing_files,
+        desc="Loading curated JSONL files",
+        unit="file",
+        dynamic_ncols=True,
+        disable=not show_progress,
+    ) as pbar:
+        for path, bucket in pbar:
+            pbar.set_postfix(file=path.name, refresh=False)
+            bucket.extend(load_jsonl(path, show_progress=show_progress))
 
     conversations = _dedupe_by_key(raw_conversations, "conversation_id")
     segments = [dict(seg) for seg in _dedupe_by_key(raw_segments, "segment_id")]
@@ -121,7 +130,16 @@ def load_curated_dataset(
         if cid:
             segs_by_conv[str(cid)].append(seg)
 
-    for cid, conv_segs in segs_by_conv.items():
+    for cid, conv_segs in tqdm(
+        segs_by_conv.items(),
+        total=len(segs_by_conv),
+        desc="Preparing conversations",
+        unit="conv",
+        leave=False,
+        dynamic_ncols=True,
+        mininterval=0.2,
+        disable=not show_progress,
+    ):
         existing_indices = [
             int(seg["turn_index"])
             for seg in conv_segs
@@ -147,15 +165,19 @@ def load_into_manager(
     manager: MemoryManager,
     *,
     recreate_collection: bool = False,
+    show_progress: bool = True,
 ) -> dict[str, int]:
     """Load curated JSONL files from `curated_dir` into `manager` and return counts."""
-    conversations, segments, memories, observations = load_curated_dataset(curated_dir)
+    conversations, segments, memories, observations = load_curated_dataset(
+        curated_dir, show_progress=show_progress
+    )
     manager.qdrant.ensure_collection(recreate=recreate_collection)
     return manager.ingest_dataset(
         conversations=conversations,
         segments=segments,
         memories=memories,
         observations=observations,
+        show_progress=show_progress,
     )
 
 
