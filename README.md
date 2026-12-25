@@ -123,7 +123,7 @@ Place the downloaded `pilot_asr_comparison.jsonl` in `data/intermediate/pilot_ou
 ```powershell
 python tools/audio_validator/app.py
 ```
-Open `http://127.0.0.1:8010` to play exact segment clips, create/assign custom speaker names, map `SPEAKER_00` / `SPEAKER_01` per recording, compare `whisper_text` vs. `indic_text`, and save `pilot_asr_verified.jsonl`.
+Open `http://127.0.0.1:8010` to confirm the speakers in each recording, then listen to each clip and correct its text. Reviews save to `pilot_asr_verified.jsonl`.
 
 ### 5. Run Phase 1 Tests
 ```powershell

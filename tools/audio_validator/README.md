@@ -1,25 +1,31 @@
 # Mother AI — Audio Validator Subproject
 
-Fast, keyboard-first local web app (`127.0.0.1:8010`) for reviewing, playing back, naming speakers, and verifying transcripts after a Phase 1 **Kaggle** or **Google Colab** pilot or full-batch ASR run.
+Local web app (`127.0.0.1:8010`) for naming speakers and checking transcripts after a Phase 1 pilot or full-batch ASR run. The same two steps work for both; pick **Pilot** or **Batch** at the top left.
 
-## Features
-- **Focus Mode & Paginated List Mode:**
-  - **Focus Mode (default):** Reviews one unverified segment at a time across a single file or all recordings, with **auto-play** and background **audio preloading** of upcoming clips so transitions are instant.
-  - **List Mode:** Fast paginated view (`20` segments per page) powered by a single shared sticky audio player (eliminating heavy multi-player DOM lag).
-- **One-Key & One-Click Shortcuts (Focus Mode):**
-  - `Space` / `P`: Play / Pause · `R`: Replay · `←` / `→` (`K` / `J`): Prev / Next
-  - `1`: Use Whisper & Verify + Next · `2`: Use IndicConformer & Verify + Next
-  - `E`: Copy best ASR draft into editor & focus · `Ctrl+Enter` / `V`: Verify & Next
-  - `S`: Quick-toggle speaker (`mother` ↔ `son`) · Clickable speaker pills directly on each card
-- **Effortless Per-Recording Speaker Mapping:**
-  - One-click **`00=mother · 01=son`**, **`00=son · 01=mother`**, and **`Swap`** presets, plus smart sample selection (prefers clear non-overlapping 1.2–6.5s turns with text preview) and cycling through multiple samples.
-- **Word-Level ASR Diff & Batch Support:**
-  - Highlights word differences between `whisper_text` and `indic_text` (or shows clean full-width `Indic-only` layout for `batch_transcripts.jsonl`), plus overlap filtering (`Non-overlapping` / `Overlapping only`) and optional **Fill blank drafts** helper.
-- **Fast Caching & Atomic Auto-Save:**
-  - Slices `[start, end]` WAV clips in memory with bounded LRU caching + `O(1)` segment indexing + cached-line atomic JSONL saves (`*_verified.jsonl`) that skip no-op writes.
+## Step 1: Speakers
+One card per recording, with sample clips of each voice. Recordings with the most voice-cloning audio come first; recordings with no 2.5 to 12 second clean clip are kept in a separate list.
+
+- Mother/son is pre-filled from voice pitch, or from clips you already labelled. On the pilot, 33 of 34 "Clear" guesses matched the hand labels. Nothing is saved until you confirm.
+- **Confirm N clear guesses** names all clear recordings on the page at once. This skips listening, so a mother/son mix-up can hide clips from the voice queue. Fix one with **Named**, or with **Swap speakers in this recording** in step 2.
+- Renaming a recording never changes clips whose speaker you set by hand.
+
+Keys: `A` / `B` play each voice (again for another sample), `1`-`9` name the voice last played, `S` swap, `Enter` confirm, `↑` / `↓` move.
+
+## Step 2: Text
+The conversation in order, with the current clip open and the ASR draft filled in. Accepting moves to the next clip and plays it.
+
+| Queue | Contains |
+|---|---|
+| Mother's voice clips | Mother, no overlap, 2.5 to 12 s: the clips `dataset_exporter.py` can use |
+| All speech over 1s | Any speaker, no overlap: for the memory transcripts |
+| Everything | Every clip, including "mm" and overlaps |
+
+Keys: `Enter` accept, `E` / `Esc` start / stop editing, `Space` pause, `R` replay, `C` play with context, `W` use the Whisper text, `S` change this clip's speaker, `X` unusable, `Z` undo, `↑` / `↓` move. Shortcuts also work with a Tamil keyboard layout.
+
+Playback is cut exactly like the exported clip. Use `C` only to understand a word; the text should match what plays with `R`.
 
 ## Prerequisites
-Uses only packages already in `backend/requirements-core.txt` (`fastapi`, `uvicorn`, `pydantic`) plus the Python standard library. No extra install needed.
+Uses only packages already in `backend/requirements-core.txt` (`fastapi`, `uvicorn`, `pydantic`) plus the Python standard library. Pitch guesses use `numpy` (installed with `qdrant-client`); without it the app works but does not guess.
 
 ## How to Run (PowerShell)
 ```powershell
@@ -38,8 +44,10 @@ python tools/audio_validator/app.py `
 ```
 
 ## Outputs Written
+The downloaded ASR file is never modified. Opening it again, or replacing it with a longer batch file, keeps your earlier reviews. If some reviews no longer match its clips, the app warns you and saves a `.bak` copy first.
+
 All files stay inside your gitignored `data/intermediate/...` folder:
-- `pilot_asr_verified.jsonl` (or `*_verified.jsonl`) — updated segments with `speaker`, `text_original`, and `verified`
+- `pilot_asr_verified.jsonl` (or `*_verified.jsonl`) — updated segments with `speaker`, `text_original`, `verified`, and `rejected` (marked unusable)
 - `speakers.json` — saved roster of preset + custom speaker names
 - `speaker_mappings.json` — per-recording `SPEAKER_00` / `SPEAKER_01` mappings
 

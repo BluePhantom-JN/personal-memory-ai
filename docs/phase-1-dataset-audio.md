@@ -138,15 +138,11 @@ python tools/audio_validator/app.py
 ```
 Open `http://127.0.0.1:8010` in your browser.
 
-**What you can do in the Audio Validator:**
-1. **Play exact audio segments** — click Play on any turn to listen to just `[start, end]` from the matching WAV in `data/intermediate/pilot_audio/` or `normalized_audio/` (auto-switches speed `0.75x / 1x / 1.25x / 1.5x`).
-2. **Create & assign speaker names** — add custom speaker names (starts with presets `mother`, `son`) and map `SPEAKER_00` / `SPEAKER_01` per recording (`source_file`). Applying a mapping updates all un-overridden turns for that recording, and you can still override any individual turn.
-3. **Compare Whisper vs. AI4Bharat IndicConformer** — see `whisper_text` and `indic_text` side by side with one-click **Use Whisper** / **Use Indic** buttons to populate `text_original`.
-4. **Verify & keep `text_original` clean** — Tamil stays in Tamil; English stays in English. Mark verified rows (`verified: true`).
-5. **Save back to disk** — saves:
-   - Updated JSONL (e.g., `data/intermediate/pilot_outputs/pilot_asr_verified.jsonl` or overwrite in place)
-   - Per-file speaker mappings (`speaker_mappings.json`)
-   - Saved speaker roster (`speakers.json`)
+**Work through it in two steps** (the same for the pilot and the batch):
+1. **Speakers** — confirm who `SPEAKER_00` / `SPEAKER_01` are in each recording. Voice pitch pre-fills a guess.
+2. **Text** — start with the **Mother's voice clips** queue, then **All speech over 1s** for memories. Listen, correct `text_original`, and press `Enter`. Tamil stays in Tamil; English stays in English.
+
+Reviews save automatically to `pilot_asr_verified.jsonl` (or `batch_transcripts_verified.jsonl`), with `speaker_mappings.json` and `speakers.json` beside it. See the [validator README](../tools/audio_validator/README.md) for shortcuts.
 
 **Score both ASR models (WER / CER):**
 After verifying 50–100 turns, re-upload the verified JSONL to Colab/Kaggle and run the final cell (**Cell 5** in the dedicated notebooks) to compute `jiwer` WER and CER for both **Whisper** and **IndicConformer**. Choose the winning model for the full batch.

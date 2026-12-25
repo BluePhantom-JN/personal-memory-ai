@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import math
+import struct
 import wave
 from pathlib import Path
 
@@ -16,6 +18,8 @@ assert _SPEC is not None and _SPEC.loader is not None
 _validator_module = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(_validator_module)
 create_app = _validator_module.create_app
+guess_speakers = _validator_module.guess_speakers
+pitch_values = _validator_module.pitch_values
 
 
 def _write_silence_wav(path: Path, seconds: float = 2.0, sr: int = 16000) -> None:
@@ -222,3 +226,108 @@ def test_audio_validator_bootstrap_pagination_and_bulk(tmp_path: Path) -> None:
     assert final_rows[0]["verified"] is True
     assert final_rows[2]["verified"] is True
     assert final_rows[2]["text_original"] == "சாப்பிட்டீங்களா"
+
+
+def _write_jsonl(path: Path, rows: list[dict]) -> None:
+    path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+
+
+def _read_jsonl(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def test_opening_asr_file_keeps_earlier_reviews(tmp_path: Path) -> None:
+    source = tmp_path / "batch_transcripts.jsonl"
+    out_file = tmp_path / "batch_transcripts_verified.jsonl"
+    _write_jsonl(source, _sample_rows()[:2])
+    client = TestClient(create_app(jsonl_path=source, audio_dirs=[tmp_path]))
+    client.post("/api/segment", json={"segment_id": "conv_0001_seg_0001", "text_original": "சரி", "verified": True})
+
+    # The batch file grows between sessions; either path opens the merged data.
+    _write_jsonl(source, _sample_rows())
+    for path in (source, out_file):
+        client = TestClient(create_app(jsonl_path=path, audio_dirs=[tmp_path]))
+        overview = client.get("/api/overview").json()
+        assert (overview["total"], overview["verified"], overview["warning"]) == (3, 1, "")
+    client.post("/api/segment", json={"segment_id": "conv_0002_seg_0001", "rejected": True})
+    saved = _read_jsonl(out_file)
+    assert saved[0]["text_original"] == "சரி" and saved[0]["verified"] is True
+    assert saved[2]["rejected"] is True
+    assert _read_jsonl(source) == _sample_rows()
+
+
+def test_unmatched_reviews_are_backed_up(tmp_path: Path) -> None:
+    source = tmp_path / "batch_transcripts.jsonl"
+    rows = _sample_rows()
+    _write_jsonl(tmp_path / "batch_transcripts_verified.jsonl", [{**rows[0], "text_original": "old", "verified": True}])
+    _write_jsonl(source, [{**rows[0], "end": 1.9}])
+    client = TestClient(create_app(jsonl_path=source, audio_dirs=[tmp_path]))
+    overview = client.get("/api/overview").json()
+    assert overview["verified"] == 0 and "1 reviewed clips" in overview["warning"]
+    client.post("/api/segment", json={"segment_id": rows[0]["segment_id"], "speaker": "son"})
+    backups = list(tmp_path.glob("*.bak"))
+    assert len(backups) == 1 and _read_jsonl(backups[0])[0]["text_original"] == "old"
+
+
+def test_mapping_keeps_hand_labels_and_can_be_swapped(tmp_path: Path) -> None:
+    source = tmp_path / "pilot_asr_comparison.jsonl"
+    base = _sample_rows()[0]
+    _write_jsonl(source, [
+        {**base, "segment_id": "a"},
+        {**base, "segment_id": "b", "speaker": "son"},
+        {**base, "segment_id": "c", "speaker_raw": "SPEAKER_01"},
+    ])
+    client = TestClient(create_app(jsonl_path=source, audio_dirs=[tmp_path]))
+
+    def apply(first: str, second: str) -> tuple[dict, list[str]]:
+        res = client.post("/api/mapping", json={
+            "source_file": "call_01.wav", "mapping": {"SPEAKER_00": first, "SPEAKER_01": second},
+        }).json()
+        return res, [r["speaker"] for r in _read_jsonl(tmp_path / "pilot_asr_verified.jsonl")]
+
+    res, speakers = apply("mother", "Appa")
+    assert speakers == ["mother", "son", "Appa"] and res["kept_segments"] == 1
+    assert apply("Appa", "mother")[1] == ["Appa", "son", "mother"]
+
+
+def test_review_queues_and_reject(tmp_path: Path) -> None:
+    source = tmp_path / "pilot_asr_comparison.jsonl"
+    base = {k: v for k, v in _sample_rows()[0].items() if k != "overlapping"}
+    rows = [
+        {**base, "segment_id": "voice", "speaker": "mother", "start": 0.0, "end": 4.0},
+        {**base, "segment_id": "short", "speaker": "mother", "start": 5.0, "end": 5.5},
+        {**base, "segment_id": "son", "speaker": "son", "speaker_raw": "SPEAKER_01", "start": 6.0, "end": 10.0},
+        {**base, "segment_id": "clash", "speaker": "mother", "start": 9.0, "end": 13.0},
+    ]
+    _write_jsonl(source, rows)
+    client = TestClient(create_app(jsonl_path=source, audio_dirs=[tmp_path]))
+    queues = client.get("/api/overview").json()["queues"]
+    # Pilot files have no overlap flag, so "son" and "clash" are found to overlap from their times.
+    assert [queues[q]["todo"] for q in ("voice", "speech", "all")] == [1, 1, 4]
+    segments = client.get("/api/recording", params={"file": "call_01.wav"}).json()["segments"]
+    assert segments[0]["queues"] == ["voice", "speech", "all"] and segments[1]["queues"] == ["all"]
+
+    client.post("/api/segment", json={"segment_id": "voice", "verified": True})
+    client.post("/api/segment", json={"segment_id": "voice", "rejected": True})
+    overview = client.get("/api/overview").json()
+    assert (overview["verified"], overview["rejected"]) == (0, 1)
+    assert client.get("/api/recordings", params={"queue": "voice"}).json() == []
+
+
+def test_pitch_guess(tmp_path: Path) -> None:
+    wav = tmp_path / "tone.wav"
+    with wave.open(str(wav), "wb") as wf:
+        wf.setparams((1, 2, 16000, 0, "NONE", ""))
+        for hz in (280, 160):
+            wf.writeframes(b"".join(
+                struct.pack("<h", int(9000 * math.sin(2 * math.pi * hz * n / 16000))) for n in range(16000)
+            ))
+    for span, hz in (((0.0, 1.0), 280), ((1.0, 2.0), 160)):
+        values = sorted(pitch_values(wav, [span]))
+        assert abs(values[len(values) // 2] - hz) < 6
+
+    clear = guess_speakers({"A": 280.0, "B": 160.0})
+    assert clear["A"]["speaker"] == "mother" and clear["B"]["speaker"] == "son"
+    assert clear["A"]["confident"] and clear["B"]["confident"]
+    assert not guess_speakers({"A": 280.0, "B": 260.0})["B"]["confident"]
+    assert guess_speakers({"A": None}) == {}

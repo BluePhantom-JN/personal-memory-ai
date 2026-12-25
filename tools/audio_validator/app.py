@@ -1,13 +1,12 @@
 """Local Audio Validator web app for Phase 1 post-Kaggle/Colab verification.
 
-Features:
-- Plays exact [start, end] audio slices from local WAV files (stdlib wave + LRU clip cache)
-- Fast startup, O(1) segment lookup, line-cached atomic JSONL writes, and paginated/Focus API
-- Create custom speaker names (starts with presets: mother, son)
-- Assign per-recording speaker mappings (SPEAKER_00/SPEAKER_01 -> speaker name)
-- Override individual segment speakers
-- Compare faster-whisper vs AI4Bharat IndicConformer transcripts side by side
-- Edit `text_original`, toggle `verified`, and save to JSONL on disk
+Two steps, for both the pilot and the full batch:
+1. Speakers: confirm who SPEAKER_00 / SPEAKER_01 are, one recording at a time. Voice pitch
+   pre-fills a guess; nothing is saved until you confirm it.
+2. Text: listen to each clip in conversation order, correct `text_original`, and accept it.
+
+Work is ordered so recordings with the most voice-cloning audio come first. Reviews are saved to
+`*_verified.jsonl`; the downloaded ASR file is never modified.
 
 Strictly binds to 127.0.0.1 for single-user privacy.
 Run from repo root:
@@ -21,8 +20,10 @@ from collections import OrderedDict, defaultdict
 import io
 import json
 import os
+import shutil
 from pathlib import Path
 import threading
+import time
 from typing import Any
 import wave
 
@@ -39,6 +40,24 @@ DEFAULT_AUDIO_DIRS = [
     DEFAULT_INTERMEDIATE / "normalized_audio",
 ]
 DEFAULT_SPEAKERS = ["mother", "son"]
+VOICE_SPEAKER = "mother"
+
+# Same limits as backend/app/voice/dataset_exporter.py, so "voice clips" here are what it exports.
+VOICE_MIN_SEC = 2.5
+VOICE_MAX_SEC = 12.0
+OVERLAP_TOLERANCE_SEC = 0.05
+# Shorter turns are mostly "mm" / "ok" and rarely worth transcribing.
+SPEECH_MIN_SEC = 1.0
+QUEUES = ("voice", "speech", "all")
+
+REVIEW_FIELDS = ("speaker", "text_original", "verified", "rejected")
+
+# Pitch guess. Boundaries were read off the hand-labelled pilot calls.
+PITCH_SPLIT_HZ = 230.0
+PITCH_MIN_GAP_HZ = 40.0
+PITCH_SINGLE_MOTHER_HZ = 250.0
+PITCH_SINGLE_SON_HZ = 200.0
+PITCH_MIN_FRAMES = 40
 
 
 class AddSpeakerRequest(BaseModel):
@@ -56,6 +75,7 @@ class SegmentUpdateRequest(BaseModel):
     speaker: str | None = None
     text_original: str | None = None
     verified: bool | None = None
+    rejected: bool | None = None
 
 
 class BatchSegmentUpdateRequest(BaseModel):
@@ -126,7 +146,14 @@ def write_jsonl_lines(path: Path, lines: list[str]) -> None:
     tmp = path.with_suffix(path.suffix + ".tmp")
     payload = ("\n".join(lines) + "\n") if lines else ""
     tmp.write_text(payload, encoding="utf-8")
-    tmp.replace(path)
+    for attempt in range(5):
+        try:
+            tmp.replace(path)
+            return
+        except PermissionError:  # Windows: antivirus or an editor briefly holds the file
+            if attempt == 4:
+                raise
+            time.sleep(0.1 * (attempt + 1))
 
 
 def _iter_wav_files(directory: Path) -> list[Path]:
@@ -208,6 +235,97 @@ def slice_wav_bytes(wav_path: Path, start: float, end: float, pad: float = 0.0) 
     return buf.getvalue()
 
 
+def compute_overlaps(rows: list[dict[str, Any]]) -> list[bool]:
+    """Overlap flag per row; computed from the other speaker's turns when the ASR file lacks it."""
+    by_file: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for row in rows:
+        by_file[row.get("source_file", "")].append(row)
+    flags: list[bool] = []
+    for row in rows:
+        if row.get("overlapping") is not None:
+            flags.append(bool(row["overlapping"]))
+            continue
+        start, end = _span(row)
+        flags.append(any(
+            other.get("speaker_raw") != row.get("speaker_raw")
+            and min(end, _span(other)[1]) - max(start, _span(other)[0]) > OVERLAP_TOLERANCE_SEC
+            for other in by_file[row.get("source_file", "")]
+        ))
+    return flags
+
+
+def _span(row: dict[str, Any]) -> tuple[float, float]:
+    return float(row.get("start") or 0.0), float(row.get("end") or 0.0)
+
+
+def _duration(row: dict[str, Any]) -> float:
+    start, end = _span(row)
+    return max(0.0, end - start)
+
+
+def pitch_values(wav_path: Path, spans: list[tuple[float, float]]) -> list[float]:
+    """Pitch in Hz of every voiced 40 ms frame in the spans. Empty if numpy or 16-bit audio is missing."""
+    try:
+        import numpy as np
+    except ImportError:
+        return []
+    values: list[float] = []
+    try:
+        with wave.open(str(wav_path), "rb") as wf:
+            sr, channels = wf.getframerate(), wf.getnchannels()
+            if wf.getsampwidth() != 2:
+                return []
+            size, hop = int(0.04 * sr), int(0.02 * sr)
+            window = np.hanning(size)
+            window_ac = np.fft.irfft(np.abs(np.fft.rfft(window, 2 * size)) ** 2)[:size]
+            window_ac = window_ac / window_ac[0] + 1e-3
+            lo, hi = int(sr / 400), int(sr / 75)
+            for start, end in spans:
+                wf.setpos(min(wf.getnframes(), int(start * sr)))
+                raw = np.frombuffer(wf.readframes(int((end - start) * sr)), dtype="<i2")
+                audio = raw[::channels] / 32768.0
+                if len(audio) < size:
+                    continue
+                frames = np.lib.stride_tricks.sliding_window_view(audio, size)[::hop]
+                frames = frames - frames.mean(axis=1, keepdims=True)
+                energy = (frames ** 2).mean(axis=1)
+                frames = frames[energy > max(1e-6, 0.15 * np.percentile(energy, 95))] * window
+                if not len(frames):
+                    continue
+                ac = np.fft.irfft(np.abs(np.fft.rfft(frames, 2 * size)) ** 2)[:, :size]
+                ac = ac / (ac[:, :1] + 1e-12) / window_ac
+                band = ac[:, lo:hi]
+                voiced = band.max(axis=1) > 0.5
+                values.extend((sr / (band.argmax(axis=1)[voiced] + lo)).tolist())
+    except (OSError, EOFError, wave.Error):
+        return []
+    return values
+
+
+def guess_speakers(pitch: dict[str, float | None]) -> dict[str, dict[str, Any]]:
+    """Guess mother/son from the median pitch of each raw speaker. `confident` means clear-cut."""
+    known = {raw: hz for raw, hz in pitch.items() if hz is not None}
+    if len(pitch) == 2 and len(known) == 2:
+        low, high = sorted(known, key=lambda raw: known[raw])
+        confident = (
+            known[high] - known[low] >= PITCH_MIN_GAP_HZ
+            and known[low] < PITCH_SPLIT_HZ <= known[high]
+        )
+        return {
+            high: {"speaker": "mother", "confident": confident, "hz": round(known[high])},
+            low: {"speaker": "son", "confident": confident, "hz": round(known[low])},
+        }
+    return {
+        raw: {
+            "speaker": "mother" if hz >= PITCH_SPLIT_HZ else "son",
+            "confident": len(pitch) == 1
+            and (hz >= PITCH_SINGLE_MOTHER_HZ or hz <= PITCH_SINGLE_SON_HZ),
+            "hz": round(hz),
+        }
+        for raw, hz in known.items()
+    }
+
+
 class _ClipCache:
     """Bounded in-memory LRU cache for sliced WAV clip bytes."""
 
@@ -283,13 +401,17 @@ class ValidatorState:
         self.show_progress = show_progress
         self._lock = threading.RLock()
         self.audio_map: dict[str, Path] = {}
-        self.data_dir = DEFAULT_INTERMEDIATE
-        self.jsonl_path = self._pick_default_jsonl(jsonl_path)
+        self.jsonl_path = self._source_for(self._pick_default_jsonl(jsonl_path))
         self.meta_dir = self.jsonl_path.parent if self.jsonl_path else (DEFAULT_INTERMEDIATE / "pilot_outputs")
         self.out_path = self._derive_out_path(self.jsonl_path)
         self.rows: list[dict[str, Any]] = []
         self._row_lines: list[str] = []
         self._index_by_id: dict[str, int] = {}
+        self._indices_by_file: dict[str, list[int]] = {}
+        self._overlaps: list[bool] = []
+        self._pitch_cache: dict[tuple[str, str], float | None] = {}
+        self._backup_before_save = False
+        self.warning = ""
         self._verified_count: int = 0
         self.speakers: list[str] = list(DEFAULT_SPEAKERS)
         self.mappings: dict[str, dict[str, str]] = {}
@@ -321,6 +443,47 @@ class ValidatorState:
         stem = jsonl_path.stem.replace("_comparison", "")
         return jsonl_path.with_name(f"{stem}_verified.jsonl")
 
+    @staticmethod
+    def _source_for(path: Path | None) -> Path | None:
+        """Map a `*_verified.jsonl` back to the ASR file it was reviewed from, if that still exists."""
+        if path is None or not path.name.endswith("_verified.jsonl"):
+            return path
+        stem = path.name[: -len("_verified.jsonl")]
+        for name in (f"{stem}_comparison.jsonl", f"{stem}.jsonl"):
+            if path.with_name(name).exists():
+                return path.with_name(name)
+        return path
+
+    def _load_rows(self) -> list[dict[str, Any]]:
+        """Load the ASR rows and lay earlier reviews on top, so re-opening never loses work.
+
+        This also lets a batch file that has grown since the last session be dropped in place.
+        """
+        self.warning = ""
+        self._backup_before_save = False
+        if not self.jsonl_path or not self.jsonl_path.exists():
+            return []
+        rows = load_jsonl(self.jsonl_path, show_progress=self.show_progress)
+        if self.out_path == self.jsonl_path or not self.out_path.exists():
+            return rows
+        reviewed = {str(r.get("segment_id")): r for r in load_jsonl(self.out_path)}
+        for row in rows:
+            old = reviewed.get(str(row.get("segment_id")))
+            if old is None or any(old.get(k) != row.get(k) for k in ("source_file", "start", "end")):
+                continue
+            for field in REVIEW_FIELDS:
+                if field in old:
+                    row[field] = old[field]
+            del reviewed[str(row.get("segment_id"))]
+        lost = sum(1 for r in reviewed.values() if r.get("verified") or r.get("rejected"))
+        if lost:
+            self._backup_before_save = True
+            self.warning = (
+                f"{lost} reviewed clips in {self.out_path.name} do not match the current "
+                f"{self.jsonl_path.name}. A backup is kept before the first save."
+            )
+        return rows
+
     @property
     def speakers_file(self) -> Path:
         return self.meta_dir / "speakers.json"
@@ -332,11 +495,16 @@ class ValidatorState:
     def _rebuild_indices(self) -> None:
         self._row_lines = [_serialize_row(r) for r in self.rows]
         self._index_by_id = {}
+        self._indices_by_file = defaultdict(list)
+        self._overlaps = compute_overlaps(self.rows)
+        self._pitch_cache = {}
         verified_count = 0
         for idx, row in enumerate(self.rows):
             seg_id = row.get("segment_id")
             if seg_id is not None:
                 self._index_by_id[str(seg_id)] = idx
+            if row.get("source_file"):
+                self._indices_by_file[row["source_file"]].append(idx)
             if row.get("verified"):
                 verified_count += 1
         self._verified_count = verified_count
@@ -351,9 +519,7 @@ class ValidatorState:
             if self.jsonl_path and self.jsonl_path.exists():
                 self.meta_dir = self.jsonl_path.parent
                 self.out_path = self._derive_out_path(self.jsonl_path)
-                self.rows = load_jsonl(self.jsonl_path, show_progress=self.show_progress)
-            else:
-                self.rows = []
+            self.rows = self._load_rows()
             self._rebuild_indices()
 
             if self.speakers_file.exists():
@@ -392,6 +558,10 @@ class ValidatorState:
 
     def save_rows(self) -> None:
         with self._lock:
+            if self._backup_before_save and self.out_path.exists():
+                stamp = time.strftime("%Y%m%d-%H%M%S")
+                shutil.copy2(self.out_path, self.out_path.with_name(f"{self.out_path.name}.{stamp}.bak"))
+            self._backup_before_save = False
             write_jsonl_lines(self.out_path, self._row_lines)
 
     def ensure_speaker(self, name: str) -> str:
@@ -404,7 +574,7 @@ class ValidatorState:
 
     def switch_jsonl(self, path: Path) -> None:
         with self._lock:
-            self.jsonl_path = path
+            self.jsonl_path = self._source_for(path)
             self.reload()
 
     def _apply_patch_locked(self, patch: SegmentUpdateRequest) -> tuple[dict[str, Any], bool]:
@@ -434,10 +604,221 @@ class ValidatorState:
                 self._verified_count += 1 if new_verified else -1
                 changed = True
 
+        if patch.rejected is not None and bool(row.get("rejected")) != patch.rejected:
+            row["rejected"] = patch.rejected
+            changed = True
+            if patch.rejected and row.get("verified"):
+                row["verified"] = False
+                self._verified_count -= 1
+
         if changed:
             self._row_lines[idx] = _serialize_row(row)
 
         return row, changed
+
+    def apply_mapping(self, source_file: str, mapping: dict[str, str], apply_to_segments: bool) -> dict[str, Any]:
+        """Name the raw speakers of one recording. Clips whose speaker was changed by hand are kept."""
+        with self._lock:
+            old_map = self.mappings.get(source_file, {})
+            clean_map: dict[str, str] = {}
+            for raw, assigned in mapping.items():
+                name = self.ensure_speaker(assigned)
+                if raw.strip() and name:
+                    clean_map[raw.strip()] = name
+            self.mappings[source_file] = clean_map
+
+            updated = kept = 0
+            if apply_to_segments:
+                for idx in self._indices_by_file.get(source_file, []):
+                    row = self.rows[idx]
+                    raw = row.get("speaker_raw", "")
+                    current = row.get("speaker") or ""
+                    target = clean_map.get(raw, "")
+                    if not target and not (current and current == old_map.get(raw)):
+                        continue
+                    if current and current not in (target, old_map.get(raw)):
+                        kept += 1
+                        continue
+                    if current != target:
+                        row["speaker"] = target
+                        self._row_lines[idx] = _serialize_row(row)
+                        updated += 1
+            return {"mapping": clean_map, "updated": updated, "kept": kept}
+
+    # --- Review queues -------------------------------------------------------------------------
+
+    def _in_queue(self, idx: int, queue: str) -> bool:
+        row = self.rows[idx]
+        if queue == "all":
+            return True
+        duration = _duration(row)
+        if queue == "speech":
+            return duration >= SPEECH_MIN_SEC and not self._overlaps[idx]
+        return (row.get("speaker") or "") == VOICE_SPEAKER and self._is_voice_length(idx)
+
+    def _is_voice_length(self, idx: int) -> bool:
+        return not self._overlaps[idx] and VOICE_MIN_SEC <= _duration(self.rows[idx]) <= VOICE_MAX_SEC
+
+    def _is_mapped(self, source_file: str) -> bool:
+        mapped = self.mappings.get(source_file, {})
+        raws = {self.rows[i].get("speaker_raw") for i in self._indices_by_file[source_file]} - {None, ""}
+        return all(mapped.get(raw) for raw in raws)
+
+    def overview(self) -> dict[str, Any]:
+        with self._lock:
+            queues = {q: {"todo": 0, "done": 0, "todo_sec": 0.0, "done_sec": 0.0} for q in QUEUES}
+            rejected = 0
+            for idx, row in enumerate(self.rows):
+                if row.get("rejected"):
+                    rejected += 1
+                    continue
+                key = "done" if row.get("verified") else "todo"
+                for name, stats in queues.items():
+                    if self._in_queue(idx, name):
+                        stats[key] += 1
+                        stats[f"{key}_sec"] += _duration(row)
+            speakers = {"todo": 0, "done": 0, "todo_without_voice": 0}
+            for source_file, indices in self._indices_by_file.items():
+                if self._is_mapped(source_file):
+                    speakers["done"] += 1
+                elif any(self._is_voice_length(i) for i in indices):
+                    speakers["todo"] += 1
+                else:
+                    speakers["todo_without_voice"] += 1
+            return {
+                "dataset": _rel_repo_path(self.jsonl_path) if self.jsonl_path else None,
+                "out_path": _rel_repo_path(self.out_path),
+                "datasets": self.list_datasets(),
+                "speakers": list(self.speakers),
+                "total": len(self.rows),
+                "verified": self._verified_count,
+                "rejected": rejected,
+                "queues": queues,
+                "recordings": speakers,
+                "missing_audio": [f for f in self._indices_by_file if f not in self.audio_map],
+                "warning": self.warning,
+            }
+
+    def list_datasets(self) -> list[dict[str, str]]:
+        labels = {"pilot_asr_comparison.jsonl": "Pilot", "batch_transcripts.jsonl": "Batch"}
+        found: dict[str, dict[str, str]] = {}
+        paths = [REPO_ROOT / p for p in discover_jsonl_files(DEFAULT_INTERMEDIATE)]
+        if self.jsonl_path:
+            paths.append(self.jsonl_path)
+        for path in paths:
+            source = self._source_for(path) or path
+            rel = _rel_repo_path(source)
+            name = source.name.replace("_verified", "")
+            label = labels.get(name) or labels.get(name.replace(".jsonl", "_comparison.jsonl")) or source.stem
+            found[rel] = {"path": rel, "label": label}
+        return list(found.values())
+
+    def _raw_speaker_info(self, source_file: str) -> list[dict[str, Any]]:
+        by_raw: dict[str, list[int]] = defaultdict(list)
+        for idx in self._indices_by_file[source_file]:
+            raw = (self.rows[idx].get("speaker_raw") or "").strip()
+            if raw:
+                by_raw[raw].append(idx)
+
+        wav_path = self.audio_map.get(source_file)
+        best: dict[str, list[dict[str, Any]]] = {}
+        for raw, indices in by_raw.items():
+            ranked = sorted(
+                indices,
+                key=lambda i: _sample_score({**self.rows[i], "overlapping": self._overlaps[i]}),
+                reverse=True,
+            )
+            best[raw] = [self.rows[i] for i in ranked[:6]]
+            key = (source_file, raw)
+            if key not in self._pitch_cache:
+                values = sorted(pitch_values(
+                    wav_path,
+                    [(s, min(e, s + 8.0)) for s, e in map(_span, best[raw])],
+                )) if wav_path else []
+                self._pitch_cache[key] = (
+                    values[len(values) // 2] if len(values) >= PITCH_MIN_FRAMES else None
+                )
+
+        guesses = guess_speakers({raw: self._pitch_cache[(source_file, raw)] for raw in by_raw})
+        mapped = self.mappings.get(source_file, {})
+        info = []
+        for raw in sorted(by_raw):
+            labels = [self.rows[i].get("speaker") for i in by_raw[raw] if self.rows[i].get("speaker")]
+            guess = guesses.get(raw)
+            if labels and not mapped.get(raw):
+                top = max(sorted(set(labels)), key=labels.count)
+                guess = {"speaker": top, "confident": True, "labelled": labels.count(top)}
+            info.append({
+                "raw": raw,
+                "clips": len(by_raw[raw]),
+                "seconds": round(sum(_duration(self.rows[i]) for i in by_raw[raw]), 1),
+                "mapped": mapped.get(raw, ""),
+                "guess": guess,
+                "samples": [
+                    {"start": _span(r)[0], "end": min(_span(r)[1], _span(r)[0] + 6.0), "text": _row_preview_text(r)}
+                    for r in best[raw][:3]
+                ],
+            })
+        return info
+
+    def speaker_queue(self, status: str, offset: int, limit: int) -> dict[str, Any]:
+        """Recordings to name, most voice-cloning audio first."""
+        with self._lock:
+            ranked = []
+            for source_file, indices in self._indices_by_file.items():
+                voice_sec = sum(_duration(self.rows[i]) for i in indices if self._is_voice_length(i))
+                bucket = "done" if self._is_mapped(source_file) else ("todo" if voice_sec else "low")
+                if bucket == status:
+                    ranked.append((source_file not in self.audio_map, -voice_sec, source_file))
+            ranked.sort()
+            page = [
+                {
+                    "source_file": source_file,
+                    "voice_sec": round(-neg_sec, 1),
+                    "has_audio": not missing,
+                    "speakers": self._raw_speaker_info(source_file),
+                }
+                for missing, neg_sec, source_file in ranked[offset:offset + limit]
+            ]
+            return {"total": len(ranked), "items": page}
+
+    def recordings(self, queue: str) -> list[dict[str, Any]]:
+        with self._lock:
+            result = []
+            for source_file, indices in self._indices_by_file.items():
+                members = [i for i in indices if self._in_queue(i, queue) and not self.rows[i].get("rejected")]
+                if not members:
+                    continue
+                todo = [i for i in members if not self.rows[i].get("verified")]
+                result.append({
+                    "source_file": source_file,
+                    "todo": len(todo),
+                    "done": len(members) - len(todo),
+                    "todo_sec": round(sum(_duration(self.rows[i]) for i in todo), 1),
+                    "has_audio": source_file in self.audio_map,
+                })
+            result.sort(key=lambda r: (not r["todo"], not r["has_audio"], -r["todo_sec"], r["source_file"]))
+            return result
+
+    def recording(self, source_file: str) -> dict[str, Any]:
+        with self._lock:
+            indices = self._indices_by_file.get(source_file)
+            if not indices:
+                raise HTTPException(status_code=404, detail=f"Recording not found: {source_file}")
+            segments = [
+                {
+                    **self.rows[i],
+                    "overlapping": self._overlaps[i],
+                    "queues": [q for q in QUEUES if self._in_queue(i, q)],
+                }
+                for i in sorted(indices, key=lambda i: _span(self.rows[i]))
+            ]
+            return {
+                "source_file": source_file,
+                "has_audio": source_file in self.audio_map,
+                "mapping": self.mappings.get(source_file, {}),
+                "segments": segments,
+            }
 
     def update_segment(self, patch: SegmentUpdateRequest) -> dict[str, Any]:
         with self._lock:
@@ -596,7 +977,7 @@ class ValidatorState:
         query_lower = q.strip().lower()
         matches: list[dict[str, Any]] = []
 
-        for row in self.rows:
+        for idx, row in enumerate(self.rows):
             if file and row.get("source_file") != file:
                 continue
             if raw_speaker and row.get("speaker_raw") != raw_speaker:
@@ -612,9 +993,9 @@ class ValidatorState:
                 continue
             if status == "unverified" and row.get("verified"):
                 continue
-            if overlapping == "clean" and row.get("overlapping", False):
+            if overlapping == "clean" and self._overlaps[idx]:
                 continue
-            if overlapping == "overlapping" and not row.get("overlapping", False):
+            if overlapping == "overlapping" and not self._overlaps[idx]:
                 continue
             if query_lower:
                 haystack = " ".join(
@@ -645,7 +1026,7 @@ def create_app(
     *,
     show_progress: bool = False,
 ) -> FastAPI:
-    app = FastAPI(title="Mother AI — Audio Validator", version="1.1.0")
+    app = FastAPI(title="Mother AI — Audio Validator", version="2.0.0")
     state = ValidatorState(
         jsonl_path=jsonl_path,
         audio_dirs=audio_dirs or DEFAULT_AUDIO_DIRS,
@@ -715,6 +1096,26 @@ def create_app(
                 limit=limit,
             )
 
+    @app.get("/api/overview")
+    def get_overview() -> dict[str, Any]:
+        return state.overview()
+
+    @app.get("/api/speaker-queue")
+    def get_speaker_queue(
+        status: str = Query("todo", pattern="^(todo|low|done)$"),
+        offset: int = Query(0, ge=0),
+        limit: int = Query(10, ge=1, le=50),
+    ) -> dict[str, Any]:
+        return state.speaker_queue(status, offset, limit)
+
+    @app.get("/api/recordings")
+    def get_recordings(queue: str = Query("voice", pattern="^(voice|speech|all)$")) -> list[dict[str, Any]]:
+        return state.recordings(queue)
+
+    @app.get("/api/recording")
+    def get_recording(file: str = Query(...)) -> dict[str, Any]:
+        return state.recording(file)
+
     @app.get("/api/audio-clip")
     def get_audio_clip(
         file: str = Query(...),
@@ -750,37 +1151,25 @@ def create_app(
 
     @app.post("/api/mapping")
     def update_mapping(payload: MappingRequest) -> dict[str, Any]:
+        return _save_mappings([payload])
+
+    @app.post("/api/mappings")
+    def update_mappings(payload: list[MappingRequest]) -> dict[str, Any]:
+        return _save_mappings(payload)
+
+    def _save_mappings(requests: list[MappingRequest]) -> dict[str, Any]:
         with state._lock:
-            clean_map: dict[str, str] = {}
-            for raw, assigned in payload.mapping.items():
-                raw_k = raw.strip()
-                assigned_v = state.ensure_speaker(assigned)
-                if raw_k and assigned_v:
-                    clean_map[raw_k] = assigned_v
-
-            state.mappings[payload.source_file] = clean_map
+            results = [
+                {"source_file": r.source_file, **state.apply_mapping(r.source_file, r.mapping, r.apply_to_segments)}
+                for r in requests
+            ]
             state.save_mappings()
-
-            updated_count = 0
-            rows_dirty = False
-            if payload.apply_to_segments:
-                for idx, r in enumerate(state.rows):
-                    if r.get("source_file") == payload.source_file:
-                        raw = r.get("speaker_raw", "")
-                        if raw in clean_map:
-                            target_sp = clean_map[raw]
-                            if (r.get("speaker") or "") != target_sp:
-                                r["speaker"] = target_sp
-                                state._row_lines[idx] = _serialize_row(r)
-                                rows_dirty = True
-                            updated_count += 1
-                if rows_dirty:
-                    state.save_rows()
-
+            if any(r["updated"] for r in results):
+                state.save_rows()
             return {
-                "source_file": payload.source_file,
-                "mapping": clean_map,
-                "updated_segments": updated_count,
+                "results": results,
+                "updated_segments": sum(r["updated"] for r in results),
+                "kept_segments": sum(r["kept"] for r in results),
                 "speakers": list(state.speakers),
             }
 
