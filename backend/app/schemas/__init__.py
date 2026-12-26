@@ -1,5 +1,13 @@
 """Pydantic schemas re-exported for Mother AI."""
 
+from app.schemas.chat import (
+    ChatHistoryRecord,
+    ChatLanguage,
+    ChatRequest,
+    ChatResponse,
+    ChatSource,
+    ChatSourcesResponse,
+)
 from app.schemas.memory import (
     ConversationChunk,
     ConversationDetailResponse,
@@ -20,6 +28,12 @@ from app.schemas.memory import (
 )
 
 __all__ = [
+    "ChatHistoryRecord",
+    "ChatLanguage",
+    "ChatRequest",
+    "ChatResponse",
+    "ChatSource",
+    "ChatSourcesResponse",
     "ConversationChunk",
     "ConversationDetailResponse",
     "ConversationListResponse",

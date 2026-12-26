@@ -68,6 +68,20 @@ class Settings(BaseSettings):
     voice_tts_timeout_seconds: float = 60.0
     voice_max_upload_bytes: int = 26214400  # 25 MB
     voice_default_reference_audio: Path | None = None
+    voice_chat_responder: str = "placeholder"  # "placeholder" | "phase3"
+
+    # LLM & personality engine (Phase 3)
+    llm_provider: str = "auto"  # "auto" | "openai_compatible" | "ollama" | "colab_http" | "local_fallback"
+    llm_model: str = ""
+    llm_base_url: str | None = None
+    llm_api_key: str | None = None
+    llm_timeout_seconds: float = 60.0
+    llm_temperature: float = 0.2
+    llm_max_tokens: int = 512
+    personality_config_path: Path = Path("./backend/app/intelligence/personality.yaml")
+    chat_default_top_k: int = 5
+    chat_max_history_turns: int = 6
+    chat_min_retrieval_confidence: float = 0.25
 
 
 @lru_cache

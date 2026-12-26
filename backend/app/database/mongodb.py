@@ -35,6 +35,22 @@ def _serialize_record(record: BaseModel | Mapping[str, Any], key_field: str) -> 
     return doc
 
 
+def _serialize_chat_record(record: BaseModel | Mapping[str, Any]) -> dict[str, Any]:
+    """Serialize a chat_history turn and strictly enforce AI-generated provenance."""
+    doc = _serialize_record(record, "chat_id")
+    raw_type = doc.get("memory_type", MemoryType.GENERATED.value)
+    if normalize_memory_type(raw_type) != MemoryType.GENERATED:
+        raise ValueError(
+            "chat_history records must always have memory_type='generated'"
+        )
+    if doc.get("ai_generated") is False:
+        raise ValueError("chat_history records must always have ai_generated=True")
+    doc["memory_type"] = MemoryType.GENERATED.value
+    doc["ai_generated"] = True
+    doc["ai_generated_label"] = "AI-generated"
+    return doc
+
+
 @runtime_checkable
 class MongoStore(Protocol):
     """Protocol implemented by both PyMongoStore and InMemoryMongoStore."""
@@ -98,6 +114,22 @@ class MongoStore(Protocol):
         offset: int = 0,
     ) -> list[dict[str, Any]]: ...
 
+    def list_personality_observations(
+        self, limit: int = 50
+    ) -> list[dict[str, Any]]: ...
+
+    def save_chat_record(
+        self, record: BaseModel | Mapping[str, Any]
+    ) -> dict[str, Any]: ...
+
+    def get_chat_record(self, chat_id: str) -> dict[str, Any] | None: ...
+
+    def get_chat_history(
+        self, session_id: str, limit: int = 12
+    ) -> list[dict[str, Any]]: ...
+
+    def count_chat_history(self) -> int: ...
+
     def count_documents(self) -> dict[str, int]: ...
 
     def close(self) -> None: ...
@@ -124,6 +156,7 @@ class PyMongoStore:
         self.segments = self.db["segments"]
         self.memories = self.db["memories"]
         self.personality_observations = self.db["personality_observations"]
+        self.chat_history = self.db["chat_history"]
 
     def ensure_indexes(self) -> None:
         self.conversations.create_index([("conversation_id", ASCENDING)], unique=True)
@@ -149,6 +182,12 @@ class PyMongoStore:
             [("observation_id", ASCENDING)], unique=True
         )
         self.personality_observations.create_index([("category", ASCENDING)])
+
+        self.chat_history.create_index([("chat_id", ASCENDING)], unique=True)
+        self.chat_history.create_index(
+            [("session_id", ASCENDING), ("created_at", ASCENDING)]
+        )
+        self.chat_history.create_index([("memory_type", ASCENDING)])
 
     def _bulk_upsert(
         self,
@@ -325,6 +364,45 @@ class PyMongoStore:
         )
         return list(cursor)
 
+    def list_personality_observations(
+        self, limit: int = 50
+    ) -> list[dict[str, Any]]:
+        if limit <= 0:
+            return []
+        cursor = (
+            self.personality_observations.find({}, {"_id": 0})
+            .sort([("observation_id", ASCENDING)])
+            .limit(limit)
+        )
+        return list(cursor)
+
+    def save_chat_record(
+        self, record: BaseModel | Mapping[str, Any]
+    ) -> dict[str, Any]:
+        doc = _serialize_chat_record(record)
+        self.chat_history.replace_one({"chat_id": doc["chat_id"]}, doc, upsert=True)
+        return copy.deepcopy(doc)
+
+    def get_chat_record(self, chat_id: str) -> dict[str, Any] | None:
+        return self.chat_history.find_one({"chat_id": chat_id}, {"_id": 0})
+
+    def get_chat_history(
+        self, session_id: str, limit: int = 12
+    ) -> list[dict[str, Any]]:
+        if limit <= 0:
+            return []
+        cursor = (
+            self.chat_history.find({"session_id": session_id}, {"_id": 0})
+            .sort([("created_at", -1), ("chat_id", -1)])
+            .limit(limit)
+        )
+        docs = list(cursor)
+        docs.reverse()
+        return docs
+
+    def count_chat_history(self) -> int:
+        return int(self.chat_history.count_documents({}))
+
     def count_documents(self) -> dict[str, int]:
         return {
             "conversations": int(self.conversations.count_documents({})),
@@ -349,6 +427,7 @@ class InMemoryMongoStore:
         self._segments: dict[str, dict[str, Any]] = {}
         self._memories: dict[str, dict[str, Any]] = {}
         self._personality_observations: dict[str, dict[str, Any]] = {}
+        self._chat_history: dict[str, dict[str, Any]] = {}
 
     def ensure_indexes(self) -> None:
         return None
@@ -531,6 +610,49 @@ class InMemoryMongoStore:
         matched.sort(key=lambda d: d["memory_id"])
         start = max(0, offset)
         return matched[start : start + limit]
+
+    def list_personality_observations(
+        self, limit: int = 50
+    ) -> list[dict[str, Any]]:
+        if limit <= 0:
+            return []
+        with self._lock:
+            matched = [
+                copy.deepcopy(doc) for doc in self._personality_observations.values()
+            ]
+        matched.sort(key=lambda d: d["observation_id"])
+        return matched[:limit]
+
+    def save_chat_record(
+        self, record: BaseModel | Mapping[str, Any]
+    ) -> dict[str, Any]:
+        doc = _serialize_chat_record(record)
+        with self._lock:
+            self._chat_history[doc["chat_id"]] = copy.deepcopy(doc)
+        return copy.deepcopy(doc)
+
+    def get_chat_record(self, chat_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            doc = self._chat_history.get(chat_id)
+            return copy.deepcopy(doc) if doc is not None else None
+
+    def get_chat_history(
+        self, session_id: str, limit: int = 12
+    ) -> list[dict[str, Any]]:
+        if limit <= 0:
+            return []
+        with self._lock:
+            matched = [
+                copy.deepcopy(doc)
+                for doc in self._chat_history.values()
+                if doc.get("session_id") == session_id
+            ]
+        matched.sort(key=lambda d: (str(d.get("created_at") or ""), d["chat_id"]))
+        return matched[-limit:]
+
+    def count_chat_history(self) -> int:
+        with self._lock:
+            return len(self._chat_history)
 
     def count_documents(self) -> dict[str, int]:
         with self._lock:

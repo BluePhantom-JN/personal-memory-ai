@@ -10,7 +10,10 @@ from typing import Any, NoReturn
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.encoders import jsonable_encoder
+import httpx
 from pydantic import ValidationError
+from pymongo.errors import PyMongoError
+from qdrant_client.http.exceptions import ApiException
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
@@ -370,11 +373,16 @@ async def chat_voice(
             filename=audio.filename,
             language_hint=language,
         )
-        reply = await run_in_threadpool(
-            responder.respond,
-            transcription.text,
-            transcription.language,
-        )
+        try:
+            reply = await run_in_threadpool(
+                responder.respond,
+                transcription.text,
+                transcription.language,
+            )
+        except (PyMongoError, httpx.HTTPError, ApiException, ConnectionError, TimeoutError) as exc:
+            raise HTTPException(
+                status_code=503, detail=f"Memory store unavailable: {exc}"
+            ) from exc
         synthesis = await run_in_threadpool(
             active_tts.synthesize,
             reply.reply_text,

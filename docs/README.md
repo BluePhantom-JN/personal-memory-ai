@@ -90,7 +90,7 @@ flowchart TB
 | **Phase 0** | Days 1–2 | Repo scaffold, Docker (MongoDB + Qdrant), FastAPI starter, privacy setup | [phase-0-setup.md](phase-0-setup.md) | Complete |
 | **Phase 1** | Weeks 1–2 | Audio/text inventory, FFmpeg normalization, Colab 2-speaker diarization, dual ASR pilot, full verified dataset | [phase-1-dataset-audio.md](phase-1-dataset-audio.md) | Complete |
 | **Phase 2** | Weeks 3–4 | MongoDB schemas, conversational chunking, BGE-M3 embeddings, Qdrant hybrid RAG, retrieval eval | [phase-2-memory-rag.md](phase-2-memory-rag.md) | Complete |
-| **Phase 3** | Weeks 5–6 | LLM integration, `personality.yaml`, grounded prompt builder, response validator, `/chat` API | [phase-3-llm-personality.md](phase-3-llm-personality.md) | Next (On Hold) |
+| **Phase 3** | Weeks 5–6 | LLM integration, `personality.yaml`, grounded prompt builder, response validator, `/chat` API | [phase-3-llm-personality.md](phase-3-llm-personality.md) | Complete |
 | **Phase 4** | Weeks 7–8 | Clean mother-only voice subset, Tamil/English TTS evaluation, `/chat/voice` & `/voice/synthesize` | [phase-4-voice.md](phase-4-voice.md) | Complete |
 | **Phase 5** | Weeks 9–10 | Angular UI (Conversation, Memory Archive, Recording Library, Evaluation) | [phase-5-angular-ui.md](phase-5-angular-ui.md) | Planned |
 | **Phase 6** | Weeks 11–12 | Experiments 1 vs 2 vs 3, optional QLoRA fine-tuning on Colab, deploy gate & release docs | [phase-6-finetuning-eval.md](phase-6-finetuning-eval.md) | Planned |

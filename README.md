@@ -14,7 +14,7 @@ Private, local-first, multilingual (Tamil / English / Tamil-English mixed) perso
 | **Phase 0** | Repo scaffold, Docker (MongoDB + Qdrant), FastAPI starter | [phase-0-setup.md](docs/phase-0-setup.md) | Complete |
 | **Phase 1** | Inventory, FFmpeg normalization, WhatsApp parser, Colab dual-ASR notebook | [phase-1-dataset-audio.md](docs/phase-1-dataset-audio.md) | Complete |
 | **Phase 2** | MongoDB + Qdrant Hybrid RAG memory engine (`BGE-M3`) | [phase-2-memory-rag.md](docs/phase-2-memory-rag.md) | Complete |
-| **Phase 3** | LLM, `personality.yaml`, prompt builder, response validator | [phase-3-llm-personality.md](docs/phase-3-llm-personality.md) | Next (On Hold) |
+| **Phase 3** | LLM, `personality.yaml`, prompt builder, response validator | [phase-3-llm-personality.md](docs/phase-3-llm-personality.md) | Complete |
 | **Phase 4** | Voice ASR/TTS (`IndicF5` / `Indic-Speak`) & `/chat/voice` | [phase-4-voice.md](docs/phase-4-voice.md) | Complete |
 | **Phase 5** | Angular UI (Conversation, Memory Archive, Recording Library, Eval) | [phase-5-angular-ui.md](docs/phase-5-angular-ui.md) | Planned |
 | **Phase 6** | Controlled Experiments 1–3 & optional Colab QLoRA fine-tuning | [phase-6-finetuning-eval.md](docs/phase-6-finetuning-eval.md) | Planned |
@@ -206,11 +206,70 @@ $env:PYTHONPATH="backend"
 
 ---
 
+## Phase 3 — How to Run / Operate (LLM & Personality Engine)
+
+Full architecture, API contracts, and env vars: [docs/phase-3-llm-personality.md](docs/phase-3-llm-personality.md)
+
+### 1. Configure LLM Provider (Optional)
+Default `LLM_PROVIDER=auto` uses `OpenAICompatibleLLMClient` when `LLM_BASE_URL` is set, or the deterministic CPU-only `local_fallback` (`extractive-grounded-v1`) otherwise. Explicit remote providers (`openai_compatible`, `ollama`, `colab_http`) never silently fall back and return HTTP `503` if unconfigured or unreachable:
+```powershell
+# Example: route to local Ollama or Colab/hosted OpenAI-compatible endpoint (Qwen / Llama / Gemma)
+$env:LLM_PROVIDER="openai_compatible"
+$env:LLM_BASE_URL="http://127.0.0.1:11434/v1"
+$env:LLM_MODEL="qwen2.5:7b"
+# Optional: route POST /api/v1/chat/voice through Phase 3 instead of the standalone placeholder
+$env:VOICE_CHAT_RESPONDER="phase3"
+```
+
+### 2. Start Services & Query Phase 3 Chat Endpoints
+Ensure MongoDB and Qdrant are running (`docker compose -f docker/docker-compose.yml up -d`), then start FastAPI on `127.0.0.1:8000`:
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --reload --host 127.0.0.1 --port 8000
+```
+Send a multilingual chat message and inspect its original memory sources:
+```powershell
+$chat = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/v1/chat" `
+  -ContentType "application/json" `
+  -Body '{"message":"When is the clinic checkup appointment?","language":"auto"}'
+$chat | Select-Object chat_id, session_id, detected_language, grounded, abstained, provider, memory_type, ai_generated_label
+
+# Inspect exact original memory sources stored for this reply
+Invoke-RestMethod -Uri ("http://127.0.0.1:8000/api/v1/chat/" + $chat.chat_id + "/sources")
+```
+**Verification check:**
+- `POST /api/v1/chat` returns HTTP `200` with `memory_type: "generated"`, `ai_generated: true`, `ai_generated_label: "AI-generated"`, and `sources[]` linking to exact `conversation_id`, `segment_id`, timestamps, and verbatim `snippet` (or honest abstention with `abstained: true` and `sources: []` when no memory matches).
+- `GET /api/v1/chat/{chat_id}/sources` returns the persisted source bundle (`404` if unknown, `400` on invalid `chat_id`, `503` if MongoDB is offline).
+- Direct identity questions return transparent AI disclosure (`validation_flags: ["identity_disclosure"]`, `abstained: false`).
+- If the LLM itself reports finding nothing, the reply has `abstained: true`, `sources: []`, and `validation_flags: ["llm_abstained"]`.
+
+### 3. Run Experiment 1 (No RAG) vs. Experiment 2 (With RAG) Evaluation
+```powershell
+$env:PYTHONPATH="backend"
+.\.venv\Scripts\python.exe -m app.intelligence.evaluate `
+  --synthetic `
+  --generate-dataset data/evaluation/response_test.jsonl `
+  --exp1-out data/evaluation/experiment_1_no_rag.jsonl `
+  --exp2-out data/evaluation/experiment_2_with_rag.jsonl `
+  --report-out data/evaluation/chat_eval_report.json `
+  --embedding-backend local_fallback `
+  --provider local_fallback
+```
+To evaluate against local curated data in-memory, pass `--dataset data/evaluation/response_test.jsonl --curated-dir data/curated --in-memory`.  
+**Expected outputs (gitignored):** `data/evaluation/response_test.jsonl`, `experiment_1_no_rag.jsonl`, `experiment_2_with_rag.jsonl`, and `chat_eval_report.json` (all tagged `ai_generated: true`).
+
+### 4. Run Phase 3 Tests
+```powershell
+$env:PYTHONPATH="backend"
+.\.venv\Scripts\python.exe -m pytest backend/tests/test_intelligence_engine.py backend/tests/test_chat_api.py backend/tests/test_chat_evaluation.py backend/tests/test_intelligence_regressions.py -v
+```
+
+---
+
 ## Phase 4 — How to Run / Operate (Voice ASR/TTS & `/chat/voice`)
 
 Full architecture & specification: [docs/phase-4-voice.md](docs/phase-4-voice.md)
 
-Phase 4 runs immediately on local CPU (no MongoDB, Qdrant, GPU server, or Phase 3 RAG/LLM required — `/api/v1/chat/voice` routes through `PlaceholderPhase3Responder` while Phase 3 is on hold), or connects to Google Colab / Kaggle GPU via `VOICE_TTS_COLAB_URL` / `VOICE_ASR_COLAB_URL`. **XTTS-v2 is excluded** (no Tamil support); Colab/Kaggle evaluation targets **IndicF5** and **Indic-Speak**.
+Phase 4 runs immediately on local CPU (no MongoDB, Qdrant, GPU server, or Phase 3 RAG/LLM required — `/api/v1/chat/voice` defaults to `VOICE_CHAT_RESPONDER=placeholder` using `PlaceholderPhase3Responder`, or set `VOICE_CHAT_RESPONDER=phase3` to route through Phase 3 RAG + LLM), or connects to Google Colab / Kaggle GPU via `VOICE_TTS_COLAB_URL` / `VOICE_ASR_COLAB_URL`. **XTTS-v2 is excluded** (no Tamil support); Colab/Kaggle evaluation targets **IndicF5** and **Indic-Speak**.
 
 **Required inputs & safeguards:**
 - Optional reference audio clip (`.wav`, `.mp3`, `.m4a`, `.ogg`, `.opus`, `.flac`, or `.webm` — opened strictly read-only; never place outputs under `data/raw/`).

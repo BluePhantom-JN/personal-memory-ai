@@ -30,6 +30,7 @@ flowchart LR
 - `segments`: `segment_id`, `conversation_id`, `speaker`, `start`, `end`, `text_original`, `text_normalized`, `translation_en`, `language`, `verified`
 - `memories`: `memory_id`, `category`, `description`, `people`, `source_conversation`, `source_segments`, `memory_type`, `confidence`
 - `personality_observations`: recurring communication patterns linked to evidence `conversation_id`s
+- `chat_history` *(added in Phase 3)*: `chat_id`, `session_id`, `user_message`, `assistant_reply`, `sources`, `validation_flags`, `provider`, `model`, `memory_type` (always `"generated"`), `ai_generated` (always `true`), `created_at`. Managed via `save_chat_record`, `get_chat_record`, `get_chat_history`, and `count_chat_history` (leaving `count_documents()` scoped to the 4 memory archive collections); `list_personality_observations` exposes evidence-backed style patterns for prompt building.
 
 ### 2. Conversational Window Chunking
 Instead of blind 500-token splits:
