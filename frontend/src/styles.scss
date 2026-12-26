@@ -1,0 +1,92 @@
+// Same palette as tools/audio_validator, so both local tools look related.
+:root {
+  color-scheme: light dark;
+  --bg: #f5f6f4;
+  --panel: #fff;
+  --line: #d9ddd7;
+  --control-line: #7f8b85;
+  --text: #1d2521;
+  --muted: #5d6963;
+  --accent: #17654f;
+  --on-accent: #fff;
+  --tint: #e3f0ea;
+  --mother: #a23b5c;
+  --other: #2b5f9e;
+  --warn: #7a4b00;
+  --warn-bg: #fdf0d8;
+  --danger: #a3271f;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #151a18;
+    --panel: #1e2522;
+    --line: #37413c;
+    --control-line: #77847d;
+    --text: #e6ebe8;
+    --muted: #9daaa3;
+    --accent: #6fcfae;
+    --on-accent: #0d211a;
+    --tint: #223b32;
+    --mother: #f2a0b8;
+    --other: #9cc3f2;
+    --warn: #f3cd86;
+    --warn-bg: #3d3018;
+    --danger: #ff9d94;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  // Nirmala UI ships with Windows and covers Tamil; no web fonts are fetched.
+  font:
+    16px/1.6 'Segoe UI',
+    'Nirmala UI',
+    'Noto Sans Tamil',
+    system-ui,
+    sans-serif;
+}
+
+button,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 12px;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    border-color: var(--accent);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  &.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-accent);
+    font-weight: 600;
+  }
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

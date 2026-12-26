@@ -1,0 +1,154 @@
+<header class="bar">
+  <h1>Mother AI</h1>
+  <button
+    type="button"
+    (click)="newConversation()"
+    [disabled]="conversation.messages().length === 0"
+  >
+    New conversation
+  </button>
+</header>
+
+@if (offline()) {
+  <p class="offline" role="status">{{ offline() }}</p>
+}
+
+<div class="body" [class.with-panel]="openSources()">
+  <main>
+    <div class="log" #log tabindex="-1">
+      <div class="column" role="log" aria-label="Conversation">
+        @for (message of conversation.messages(); track message.id) {
+          @if (message.role === 'user') {
+            <article class="user">
+              <h2 class="hidden">You</h2>
+              <p class="bubble">
+                @if (message.text) {
+                  {{ message.text }}
+                } @else {
+                  <em>Voice message</em>
+                }
+              </p>
+              @if (message.error) {
+                <p class="error" role="alert">{{ message.error }}</p>
+                @if (!message.voice) {
+                  <button type="button" (click)="retry(message)" [disabled]="busy()">
+                    Try again
+                  </button>
+                }
+              }
+            </article>
+          } @else {
+            <article class="reply">
+              <h2 class="badge">AI-generated</h2>
+              <!-- Spaces are kept inside .words, so this must stay on one line. -->
+              <!-- prettier-ignore -->
+              <p class="words">@for (part of message.parts; track $index) {@if ('text' in part) {{{ part.text }}} @else {<button type="button" class="cite" [attr.aria-label]="'Source ' + (part.source + 1)" (click)="showSources(message, part.source, $event)">{{ part.source + 1 }}</button>}}</p>
+              @if (message.placeholder) {
+                <p class="note">
+                  Voice chat is not connected to your memories. Set VOICE_CHAT_RESPONDER=phase3 in
+                  .env and restart the backend.
+                </p>
+              }
+              <div class="actions">
+                <button
+                  type="button"
+                  (click)="togglePlay(message)"
+                  [disabled]="preparing() === message.id"
+                >
+                  @if (preparing() === message.id) {
+                    Preparing audio…
+                  } @else if (playing() === message.id) {
+                    Stop
+                  } @else {
+                    Listen
+                  }
+                </button>
+                @if (message.sources.length) {
+                  <button type="button" (click)="showSources(message, null, $event)">
+                    View {{ message.sources.length }}
+                    {{ message.sources.length === 1 ? 'source' : 'sources' }}
+                  </button>
+                } @else {
+                  <span class="none">
+                    {{
+                      message.abstained ? 'No matching memory found' : 'No sources for this reply'
+                    }}
+                  </span>
+                }
+              </div>
+              @if (message.audioIsTestTone) {
+                <p class="note">This audio is a test tone, because no voice model is connected.</p>
+              }
+            </article>
+          }
+        } @empty {
+          <section class="empty">
+            <h2>Ask about something you talked about</h2>
+            <p>
+              Answers come from your recorded calls and messages. Each one shows the words it was
+              based on.
+            </p>
+            <ul>
+              @for (example of examples; track example) {
+                <li>
+                  <button type="button" (click)="useExample(example)">{{ example }}</button>
+                </li>
+              }
+            </ul>
+          </section>
+        }
+        @if (conversation.waiting()) {
+          <p class="waiting">Searching your memories…</p>
+        }
+      </div>
+    </div>
+
+    <form class="composer" (submit)="$event.preventDefault(); send()">
+      <div class="column">
+        @if (notice()) {
+          <p class="error" role="alert">{{ notice() }}</p>
+        }
+        @if (recorder.recording()) {
+          <div class="recording">
+            <span class="dot" aria-hidden="true"></span>
+            <span class="grow"
+              >Recording <span class="time">{{ clock(recorder.seconds()) }}</span></span
+            >
+            <button type="button" (click)="recorder.cancel()">Discard</button>
+            <button type="button" class="primary" (click)="sendRecording()">Send recording</button>
+          </div>
+        }
+        <div class="entry" [hidden]="recorder.recording()">
+          <textarea
+            #input
+            rows="1"
+            maxlength="4000"
+            aria-label="Message"
+            placeholder="Type in Tamil, English or both"
+            [value]="draft()"
+            (input)="draft.set(input.value)"
+            (keydown.enter)="onEnter($event)"
+          ></textarea>
+          <div class="controls">
+            <label>
+              Language
+              <select #lang [value]="language()" (change)="language.set($any(lang.value))">
+                <option value="auto">Detect</option>
+                <option value="ta">தமிழ்</option>
+                <option value="en">English</option>
+                <option value="ta-en">Mixed</option>
+              </select>
+            </label>
+            <span class="grow"></span>
+            <button type="button" (click)="startRecording()" [disabled]="busy()">Speak</button>
+            <button type="submit" class="primary" [disabled]="!canSend()">Send</button>
+          </div>
+        </div>
+      </div>
+    </form>
+  </main>
+
+  @if (openSources(); as sources) {
+    <app-source-panel [sources]="sources" [selected]="open()!.source" (closed)="closeSources()" />
+  }
+</div>
