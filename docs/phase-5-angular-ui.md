@@ -5,6 +5,15 @@
 
 ---
 
+## Status
+
+| Screen | Status |
+| :--- | :--- |
+| Conversation | Built |
+| Memory Archive | Planned |
+| Recording Library | Planned |
+| Evaluation Dashboard | Planned |
+
 ## Architecture
 
 ```mermaid
@@ -20,10 +29,46 @@ flowchart TB
 
 ## Screens & Key Features
 
-### 1. Conversation
-- Text input + microphone push-to-talk for Tamil/English.
-- AI audio player clearly badged **AI-generated**.
-- Clickable **"View Sources"** panel showing the exact verified recording snippet, timestamps, and WhatsApp message behind each response.
+### 1. Conversation (built)
+
+```mermaid
+flowchart LR
+    T["Typed message"] -->|"POST /chat"| R["Reply labelled AI-generated"]
+    M["Speak, then Send recording"] -->|"POST /chat/voice"| R
+    R --> C["Numbered citations + View sources"]
+    C -->|"GET /conversations/{id}"| P["Source panel:<br/>every turn in the cited window"]
+    R -->|"POST /voice/synthesize"| L["Listen"]
+```
+
+- **Text:** Enter sends, Shift+Enter adds a line. Enter does not send while a Tamil input method is composing a word. The language can be detected or chosen.
+- **Voice:** **Speak** starts recording; **Send recording** or **Discard** ends it. Clips are not saved by the browser.
+- **Citations:** `[conversation | segment | time]` in a reply becomes a numbered button that opens that source.
+- **Source panel:** shows speaker, date, recording timestamps and Verified / Not verified. The API's `snippet` holds only the first turn of a cited window, so the panel loads the whole window. If that fails, it shows the snippet.
+- **Listen:** reads the reply without citations (2,000 characters at most).
+- **Reload:** the conversation is kept in `sessionStorage`, so it survives a reload and is dropped when the tab closes. **New conversation** clears it and starts a new `session_id`. Replies stay in MongoDB `chat_history` either way.
+
+What the screen says when something is not set up:
+
+| Situation | Behaviour |
+| :--- | :--- |
+| MongoDB or Qdrant is down | Banner naming the service |
+| Backend is down, or the LLM returns an error | Error under the message with **Try again** |
+| ASR is `local_fallback` | It returns a fixed sample sentence, so the transcript and its reply are not shown; an error explains the setup |
+| TTS is `local_fallback` | Audio plays with a note that it is a test tone |
+| `VOICE_CHAT_RESPONDER=placeholder` | Reply shows a note that voice is not connected to memories |
+
+Current limits:
+- `POST /chat/voice` takes no `session_id`, so a voice message cannot refer to earlier messages, and later typed messages do not see it.
+- Sources cannot play the original call; no endpoint serves original audio yet.
+
+| File | Purpose |
+| :--- | :--- |
+| `frontend/src/app/chat/` | Conversation screen and source panel |
+| `frontend/src/app/core/chat-api.ts` | Backend calls and response types |
+| `frontend/src/app/core/conversation.ts` | Messages, session, saving and restoring |
+| `frontend/src/app/core/citations.ts` | Turns citations into source numbers |
+| `frontend/src/app/core/voice-recorder.ts` | Microphone recording |
+| `frontend/proxy.conf.json` | Forwards `/api` to FastAPI, so no CORS setup is needed |
 
 ### 2. Memory Archive
 - Connects to `GET /api/v1/memories/search`.
@@ -40,9 +85,16 @@ flowchart TB
 
 ## Setup (Local Machine)
 ```powershell
-npm install -g @angular/cli
 cd frontend
-ng new mother-ai-ui --routing --style=scss
+npm install
+npm start
+```
+Open `http://127.0.0.1:4200` with the backend running on `127.0.0.1:8000`. Angular 21 is used because Angular 22 needs Node.js 24.15 or later.
+
+Tests and production build:
+```powershell
+npm test -- --watch=false
+npm run build
 ```
 
 ## Security (Single-User Local)

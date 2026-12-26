@@ -1,0 +1,27 @@
+<header>
+  <h2>Sources</h2>
+  <button type="button" (click)="closed.emit()">Close</button>
+</header>
+<p class="intro">The recorded words this reply was based on.</p>
+<ol>
+  @for (source of sources(); track $index) {
+    <li [attr.data-source]="$index" [class.selected]="$index === selected()" tabindex="-1">
+      <div class="top">
+        <span class="number">{{ $index + 1 }}</span>
+        <span>{{ when(source) }}</span>
+        @if (isVerified(source)) {
+          <span class="check">Verified</span>
+        } @else {
+          <span class="check unverified">Not verified</span>
+        }
+      </div>
+      @for (turn of cited(source); track turn.segment_id) {
+        <p class="turn">
+          <strong [class.mother]="turn.speaker === 'mother'">{{ speaker(turn) }}</strong>
+          <span>{{ turn.text_original }}</span>
+        </p>
+      }
+      <p class="meta id">{{ source.conversation_id }}</p>
+    </li>
+  }
+</ol>
