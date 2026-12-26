@@ -3,9 +3,10 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from app.api.v1 import conversations, health, memories, voice
+from app.api.v1 import chat, conversations, health, memories, voice
 from app.core.config import get_settings
 from app.core.logging import setup_logging
+from app.intelligence.llm import LLMConfigurationError, LLMUnavailableError
 from app.voice.audio_utils import (
     AudioFormatError,
     AudioValidationError,
@@ -21,6 +22,20 @@ app = FastAPI(
     version="0.1.0",
     description="Private, local-first multilingual conversational memory AI.",
 )
+
+
+@app.exception_handler(LLMConfigurationError)
+async def _llm_configuration_error_handler(
+    _: Request, exc: LLMConfigurationError
+) -> JSONResponse:
+    return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+
+@app.exception_handler(LLMUnavailableError)
+async def _llm_unavailable_error_handler(
+    _: Request, exc: LLMUnavailableError
+) -> JSONResponse:
+    return JSONResponse(status_code=503, content={"detail": str(exc)})
 
 
 @app.exception_handler(AudioValidationError)
@@ -48,6 +63,7 @@ async def _voice_backend_unavailable_handler(
 app.include_router(health.router, prefix=settings.api_v1_prefix)
 app.include_router(conversations.router, prefix=settings.api_v1_prefix)
 app.include_router(memories.router, prefix=settings.api_v1_prefix)
+app.include_router(chat.router, prefix=settings.api_v1_prefix)
 app.include_router(voice.router, prefix=settings.api_v1_prefix)
 
 

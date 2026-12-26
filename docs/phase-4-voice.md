@@ -45,7 +45,7 @@ Score: **pronunciation accuracy**, **voice similarity**, **naturalness**, **rhyt
 
 ### 4. Request-Response API First
 Start with simple HTTP request-response (add WebSockets/streaming only after core voice flow is solid):
-- `POST /api/v1/chat/voice` — audio in → transcript + AI text + sources + synthesized audio URL out
+- `POST /api/v1/chat/voice` — audio in → transcript + AI text + sources + synthesized audio URL out. Controlled by `VOICE_CHAT_RESPONDER`: defaults to `placeholder` (`PlaceholderPhase3Responder`, no DB/LLM required); set `VOICE_CHAT_RESPONDER=phase3` to route through `Phase3VoiceChatResponder` (Phase 3 RAG + LLM + validator, `responder_mode: "phase3_rag_llm"`; citation IDs are returned in `sources` but not spoken, and an offline MongoDB/Qdrant returns `503`).
 - `POST /api/v1/voice/synthesize` — text in → audio out
 
 ## Safeguards
