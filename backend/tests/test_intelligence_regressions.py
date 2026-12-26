@@ -22,7 +22,8 @@ from app.intelligence.llm import (
     OpenAICompatibleLLMClient,
 )
 from app.intelligence.personality import is_identity_question, load_personality_config
-from app.intelligence.response_validator import validate_response
+from app.intelligence.prompt_builder import build_prompt
+from app.intelligence.response_validator import _strip_invalid_citations, validate_response
 from app.main import app
 from app.schemas.chat import ChatRequest
 from tests.test_chat_api import _make_wav_bytes
@@ -249,3 +250,72 @@ def test_voice_reply_omits_citation_ids_and_offline_store_returns_503(manager, t
         assert resp.status_code == 503
     finally:
         app.dependency_overrides.clear()
+
+@pytest.mark.parametrize(
+    ("citation", "valid"),
+    [
+        ("[c1 | c1_s1, c1 | c1_s2]", True),
+        ("[c1 | c1_s1 | 12/05/24 9:00 am, c2 | c2_s1 | 12/05/24 9:05 am]", True),
+        ("[c1 | c1_s1, c1_s2]", True),
+        ("[c1 | c1_s1 | 12/05/24, 9:00 am | mother]", True),
+        ("[c1 | c1_s1, c1 | c1_s9]", False),
+        ("[c1 | c1_s1 | 9:00 am, c2 | c1_s2]", False),
+        ("[c1 | c1_s1 | 9:00 am, conv_9999 | conv_9999_seg_1]", False),
+        ("[c1 | c1_s1, c1 | ]", False),
+        ("[c1 | ]", False),
+    ],
+)
+def test_every_source_in_a_combined_citation_is_checked(citation, valid):
+    pairs = {"c1": {"c1_s1", "c1_s2"}, "c2": {"c2_s1"}}
+    allowed = set(pairs) | set().union(*pairs.values())
+    text, stripped, kept = _strip_invalid_citations(f"Amma said so {citation}.", allowed, pairs)
+    assert (kept, stripped) == (valid, not valid)
+    assert (citation in text) is valid
+
+
+def _retrying_client(responses: list[httpx.Response], monkeypatch, **kwargs):
+    waits: list[float] = []
+    calls: list[int] = []
+    monkeypatch.setattr("app.intelligence.llm.time.sleep", waits.append)
+
+    def _handler(_: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return responses[min(len(calls), len(responses)) - 1]
+
+    client = OpenAICompatibleLLMClient(
+        base_url="http://llm.test/v1",
+        model="m",
+        http_client=httpx.Client(transport=httpx.MockTransport(_handler)),
+        **kwargs,
+    )
+    return client, calls, waits
+
+
+def test_busy_llm_is_retried(monkeypatch):
+    ok = httpx.Response(200, json={"choices": [{"message": {"content": "Friday"}}]})
+    busy = [httpx.Response(503), httpx.Response(429, headers={"Retry-After": "3"}), ok]
+    client, calls, waits = _retrying_client(busy, monkeypatch)
+    assert client.generate([LLMMessage(role="user", content="Hi")]).text == "Friday"
+    assert (len(calls), waits) == (3, [1.0, 3.0])
+
+
+@pytest.mark.parametrize(
+    ("response", "retries", "expected_calls"),
+    [
+        (httpx.Response(503), 2, 3),
+        (httpx.Response(503), 0, 1),
+        (httpx.Response(401), 2, 1),
+        (httpx.Response(429, headers={"Retry-After": "60"}), 2, 1),
+    ],
+)
+def test_llm_retries_are_bounded(response, retries, expected_calls, monkeypatch):
+    client, calls, _ = _retrying_client([response], monkeypatch, max_retries=retries)
+    with pytest.raises(LLMUnavailableError):
+        client.generate([LLMMessage(role="user", content="Hi")])
+    assert len(calls) == expected_calls
+
+
+def test_prompt_separates_speakers_from_the_assistant():
+    block = build_prompt("Hi", language="ta-en", personality=PERSONALITY).system_block
+    assert "never swap speakers" in block
+    assert "do NOT greet or introduce yourself" in block
