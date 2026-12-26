@@ -509,7 +509,7 @@ def test_batch_notebook_kaggle_indic_only_and_live_tqdm_execution(tmp_path: Path
                 "    def freeze(self): pass",
                 "    def to(self, dev): return self",
                 "    def transcribe(self, paths, batch_size=1, language_id='ta', verbose=False):",
-                "        return ['வணக்கம் அம்மா']",
+                "        return ['வணக்கம் அம்மா'] * len(paths)",
                 "class _ASRModel:",
                 "    @staticmethod",
                 "    def restore_from(path, map_location='cpu'): return _Model()",
@@ -598,3 +598,62 @@ def test_batch_notebook_kaggle_indic_only_and_live_tqdm_execution(tmp_path: Path
 
     progress = json.loads((out_dir / "batch_progress.json").read_text(encoding="utf-8"))
     assert set(progress["completed"]) == {"call_01.wav", "call_02.wav"}
+
+    # Runner cell: two workers on separate GPUs, resuming the two finished calls above
+    runner_src = next(src for src in cells_src if "def merge_shards" in src)
+    for old, new in {
+        "'/tmp/asrenv/bin/python'": repr(sys.executable),
+        "'/tmp/nemoenv/bin/python'": repr(sys.executable),
+        "'/tmp/batch_stage1_diarize.py'": repr(str(stage1_script)),
+        "'/tmp/batch_stage2_indic.py'": repr(str(stage2_script)),
+        "Path('/tmp')": f"Path({str(tmp_path)!r})",
+        "env.pop('PYTHONPATH', None)": f"env['PYTHONPATH'] = {str(stubs)!r}",
+    }.items():
+        assert old in runner_src
+        runner_src = runner_src.replace(old, new)
+    wavs = [wav1, wav2]
+    for idx in range(3, 7):
+        wavs.append(wav_dir / f"call_{idx:02d}.wav")
+        _write_pcm_wav(wavs[-1], duration_sec=0.8)
+    # An interrupted run left call_03 diarized in a shard, plus one row of an unfinished call.
+    shard = out_dir / "shards" / "stage1_gpu1"
+    shard.mkdir(parents=True)
+    left = [
+        {**rows[0], "source_file": name, "conversation_id": cid, "segment_id": f"{cid}_seg_0001", "indic_text": ""}
+        for name, cid in (("call_03.wav", "batch_conv_0003"), ("call_04.wav", "batch_conv_0004"))
+    ]
+    (shard / "batch_transcripts.jsonl").write_text(
+        "".join(json.dumps(r) + "\n" for r in left), encoding="utf-8"
+    )
+    (shard / "batch_progress.json").write_text(
+        json.dumps({"completed": {"call_03.wav": {}}, "next_conv_index": 4}), encoding="utf-8"
+    )
+    namespace = {
+        "Path": Path, "OUT_DIR": out_dir, "RUN_STARTED": 0.0, "HF_TOKEN": "hf_test_token",
+        "wav_files": wavs, "all_wavs": wavs, "wav_duration_sec": lambda p: 0.8,
+        "NUM_GPUS": 2, "NUM_SPEAKERS": 2, "INDIC_REPO": "r", "INDIC_DECODER": "rnnt",
+        "INDIC_LANGUAGE_ID": "ta", "INDIC_BATCH_SIZE": 8, "CHECKPOINT_EVERY": 200,
+        "MIN_TURN_SEC": 0.35, "MAX_MERGE_GAP_SEC": 0.4, "OVERLAP_TOLERANCE_SEC": 0.05, "RESUME": True,
+        "ASR_INSTALL_S": 0.0, "NEMO_INSTALL_S": 0.0, "GPU_COST_PER_HOUR": 0.0, "COST_CURRENCY": "INR",
+    }
+    exec(compile(runner_src, "runner_cell", "exec"), namespace)
+
+    merged = [json.loads(l) for l in (out_dir / "batch_transcripts.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert len(merged) == 4 + 1 + 3 * 2
+    assert len({r["segment_id"] for r in merged}) == len(merged)
+    assert len({(r["conversation_id"], r["source_file"]) for r in merged}) == 6
+    assert len({r["conversation_id"] for r in merged}) == 6
+    assert all(r["indic_text"] == "வணக்கம் அம்மா" for r in merged)
+    assert len(json.loads((out_dir / "batch_progress.json").read_text(encoding="utf-8"))["completed"]) == 6
+    assert not (out_dir / "shards").exists()
+    assert (tmp_path / "batch_stage1_stats_1.json").exists() and (tmp_path / "batch_stage2_stats_1.json").exists()
+    assert namespace["metrics"]["files_processed"] == 3
+    assert namespace["metrics"]["indic_rows"] == 7
+
+    # One failing GPU must not lose the other GPU's finished recordings
+    _write_pcm_wav(wav_dir / "call_07.wav", duration_sec=0.8)
+    wavs += [wav_dir / "call_07.wav", wav_dir / "missing.wav"]
+    with pytest.raises(AssertionError, match="stage1 failed"):
+        exec(compile(runner_src, "runner_cell", "exec"), namespace)
+    progress = json.loads((out_dir / "batch_progress.json").read_text(encoding="utf-8"))
+    assert "call_07.wav" in progress["completed"] and "missing.wav" not in progress["completed"]

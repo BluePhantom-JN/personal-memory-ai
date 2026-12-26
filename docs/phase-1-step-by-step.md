@@ -147,7 +147,7 @@ Fill `"speaker"` with `"mother"` or `"son"` on each verified row.
 $env:PYTHONPATH="backend"
 python -m app.ingestion.text_processor --mother-name "Amma" --son-name "Aravind"
 ```
-Replace `"Amma"` and `"Aravind"` with the **exact sender names** used in your WhatsApp `.txt` export.
+Replace `"Amma"` and `"Aravind"` with the **exact sender names** used in your WhatsApp `.txt` export. The script warns if a chat has no messages labelled `mother`.
 
 What it handles automatically:
 - Both Android (`DD/MM/YY, HH:MM - Sender: Message`) and iOS (`[DD/MM/YY, HH:MM:SS] Sender: Message`) formats.
@@ -163,7 +163,11 @@ What it handles automatically:
 ### 4b. Process Remaining Full-Batch Audio (Google Colab GPU)
 1. Upload the remaining files from `data/intermediate/normalized_audio/*.wav` (already normalized in Step 1) to a private Google Drive folder.
 2. Run 2-speaker diarization (`num_speakers=2`) + the **winning ASR model** selected in Step 3c across the remaining 9+ hours.
-   > **Note:** [phase-1-dataset-audio.md](phase-1-dataset-audio.md) plans a dedicated `notebooks/02_batch_transcription.ipynb` for this step (not yet created in this repo).
+   Use [02_batch_transcription.ipynb](../notebooks/02_batch_transcription.ipynb) on Kaggle. Batch IDs start with `batch_conv_`, so they never clash with the pilot's `conv_` IDs. To avoid transcribing pilot calls again, create a skip list and add it to the private Kaggle Dataset next to the WAVs:
+   ```powershell
+   python -m app.ingestion.transcript_exporter --skip-list data/intermediate/pilot_outputs/skip_files.txt
+   ```
+   It contains call filenames (phone numbers), so keep it private. Names must match the uploaded WAVs; if you rename the uploads, leave the pilot calls out of the upload instead.
 3. Download the resulting JSONL outputs locally under `data/intermediate/transcripts/`.
 
 ### 4c. Prioritized Manual Verification & Curated Datasets
@@ -171,7 +175,29 @@ Rather than exhaustively editing all 10+ hours at once, prioritize:
 1. Key life memories, advice, and family stories.
 2. Clean, non-overlapping `mother`-only clips (for voice cloning in Phase 4).
 
-Assemble the four curated JSONL files under `data/curated/`:
+**Script:** [transcript_exporter.py](../backend/app/ingestion/transcript_exporter.py) turns the Audio Validator's verified files into the Phase 2 input:
+
+```powershell
+$env:PYTHONPATH="backend"
+python -m app.ingestion.transcript_exporter --overwrite
+```
+
+```mermaid
+flowchart LR
+    PV["pilot_asr_verified.jsonl"] --> EX["transcript_exporter.py"]
+    BV["batch_transcripts_verified.jsonl"] --> EX
+    EX --> OUT["speaker_segments.jsonl +<br/>conversations.jsonl"]
+    OUT --> LOAD["app.memory.loader<br/>(Phase 2)"]
+```
+
+- Exports only turns that are verified, not rejected, transcribed, and assigned to a speaker. Raw ASR text is never used.
+- Partly reviewed calls are exported with `verified: false` on the conversation. Review important calls completely, because unreviewed turns are missing from the search context.
+- If a recording is in both files, the copy with the most verified turns is kept.
+- `--input` (repeatable) and `--out-dir` change the paths. `--overwrite` replaces the previous export, including manual edits to those two files.
+- The call date and time are read from recording names ending in `_YYYYMMDDHHMMSS`; otherwise they are empty.
+
+Curated files under `data/curated/` (`memories.jsonl` is still written by hand and is optional; `voice_dataset.jsonl` comes from `app.voice.dataset_exporter`):
+
 | File | Contents |
 | :--- | :--- |
 | `conversations.jsonl` | Verified mother–son conversation pairs |

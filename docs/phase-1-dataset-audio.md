@@ -157,7 +157,7 @@ After verifying 50–100 turns, re-upload the verified JSONL to Colab/Kaggle and
 $env:PYTHONPATH="backend"
 python -m app.ingestion.text_processor --mother-name "Amma" --son-name "Aravind"
 ```
-Supports Android and iOS formats, multiline messages, system-noise filtering, script language detection (`ta` / `en` / `ta-en`), and speaker mapping.
+Use exact sender names, and include only chats with the mother. The script warns if a chat has no messages labelled `mother`. Supports Android and iOS formats, multiline messages, system-noise filtering, script language detection (`ta` / `en` / `ta-en`), and speaker mapping.
 
 **Outputs:**
 - `data/curated/whatsapp_conversations.jsonl`
@@ -165,10 +165,53 @@ Supports Android and iOS formats, multiline messages, system-noise filtering, sc
 
 #### 4b. Full-Batch Audio (Remaining 9+ Hours on Colab or Kaggle)
 1. Upload the files from `data/intermediate/normalized_audio/*.wav` to your private Google Drive folder (`MyDrive/mother_ai/normalized_audio/`) or private Kaggle Dataset.
-2. Open [02_batch_transcription.ipynb](../notebooks/02_batch_transcription.ipynb), set `ASR_MODEL` to the winning model from Step 3 (`'whisper'`, `'indic'`, or `'both'`), optionally add already-verified pilot filenames to `SKIP_FILES`, and run all cells (`RESUME = True` checkpoints after every file).
+2. Open [02_batch_transcription.ipynb](../notebooks/02_batch_transcription.ipynb), set `ASR_MODEL` to the winning model from Step 3 (`'whisper'`, `'indic'`, or `'both'`), optionally add a `skip_files.txt` (below), and run all cells (`RESUME = True` checkpoints after every file).
 3. Download `batch_transcripts.jsonl` locally under `data/intermediate/transcripts/` and run `tools/audio_validator/app.py` to prioritize verifying key memories and clean non-overlapping `mother`-only clips.
 
+**GPU use:** the notebook splits the audio across all visible GPUs and runs one worker on each.
+
+```mermaid
+flowchart LR
+    W["Pending WAVs"] --> G0["GPU 0 worker"]
+    W --> G1["GPU 1 worker"]
+    G0 --> M["Merge after each stage"]
+    G1 --> M
+    M --> O["batch_transcripts.jsonl +<br/>batch_progress.json"]
+```
+
+- `NUM_GPUS = 'auto'` uses every GPU; set a number to limit it.
+- `INDIC_BATCH_SIZE = 8` transcribes similar-length clips together. The first batch is also transcribed one clip at a time and the number of identical results is printed. Use `1` if they differ in ways that matter.
+- If one GPU fails or the run is interrupted, re-run the last pipeline cell: finished work in `transcripts/shards/` is merged and resumed. If you download results before a stage finishes, include the `shards/` folder.
+
+Batch IDs start with `batch_conv_`, so they never clash with the pilot's `conv_` IDs. To avoid transcribing pilot calls again, create a skip list and add it to the private Kaggle Dataset next to the WAVs:
+```powershell
+python -m app.ingestion.transcript_exporter --skip-list data/intermediate/pilot_outputs/skip_files.txt
+```
+It contains call filenames (phone numbers), so keep it private. Names must match the uploaded WAVs; if you rename the uploads, leave the pilot calls out of the upload instead.
+
 #### 4c. Curated Datasets (`data/curated/*.jsonl`)
+**Script:** [transcript_exporter.py](../backend/app/ingestion/transcript_exporter.py) turns the Audio Validator's verified files into the Phase 2 input:
+
+```powershell
+$env:PYTHONPATH="backend"
+python -m app.ingestion.transcript_exporter --overwrite
+```
+
+```mermaid
+flowchart LR
+    PV["pilot_asr_verified.jsonl"] --> EX["transcript_exporter.py"]
+    BV["batch_transcripts_verified.jsonl"] --> EX
+    EX --> OUT["speaker_segments.jsonl +<br/>conversations.jsonl"]
+    OUT --> LOAD["app.memory.loader<br/>(Phase 2)"]
+```
+
+- Exports only turns that are verified, not rejected, transcribed, and assigned to a speaker. Raw ASR text is never used.
+- Partly reviewed calls are exported with `verified: false` on the conversation. Review important calls completely, because unreviewed turns are missing from the search context.
+- If a recording is in both files, the copy with the most verified turns is kept.
+- `--input` (repeatable) and `--out-dir` change the paths. `--overwrite` replaces the previous export, including manual edits to those two files.
+- The call date and time are read from recording names ending in `_YYYYMMDDHHMMSS`; otherwise they are empty.
+
+**Curated files:**
 - `conversations.jsonl` — verified mother–son conversation pairs
 - `speaker_segments.jsonl` — timestamped speaker turns
 - `memories.jsonl` — categorized real experiences (`career`, `family`, `advice`, etc.)
@@ -201,6 +244,7 @@ Checks required fields, timestamp order (`end > start`), language tags, `memory_
 - `backend/app/ingestion/audio_processor.py`
 - `backend/app/ingestion/text_processor.py`
 - `backend/app/ingestion/dataset_validator.py`
+- `backend/app/ingestion/transcript_exporter.py`
 - `notebooks/01_pilot_diarization_dual_asr_colab.ipynb`
 - `notebooks/01_pilot_diarization_dual_asr_kaggle.ipynb`
 - `tools/audio_validator/` (local audio playback, speaker naming & transcript verification app)

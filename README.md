@@ -116,6 +116,8 @@ Both dedicated notebooks run `pyannote/speaker-diarization-3.1` (`num_speakers=2
 - **Full-batch audio (Kaggle GPU + IndicConformer):** [notebooks/02_batch_transcription.ipynb](notebooks/02_batch_transcription.ipynb)
   - Attach a **Private** Kaggle Dataset containing `data/intermediate/normalized_audio/*.wav` (or set `GDRIVE_FILE_ID` in the optional Drive download cell).
   - Runs resumable 2-speaker diarization (`pyannote.audio`) + overlap flagging (`overlapping: true/false`) + AI4Bharat `IndicConformer` Tamil ASR with live `tqdm` progress bars, saving `batch_transcripts.jsonl` and `batch_progress.json` under `/kaggle/working/transcripts/`.
+  - Uses every visible GPU, so choose `GPU T4 x2`. Settings: `NUM_GPUS`, `INDIC_BATCH_SIZE`.
+  - Optional: add a `skip_files.txt` to the dataset so pilot calls are not transcribed again ([how](docs/phase-1-dataset-audio.md)).
   - Download `batch_transcripts.jsonl` to `data/intermediate/transcripts/` for verification in the Audio Validator.
 
 ### 4. Validate Audio, Name Speakers & Verify Transcripts (Local Web App)
@@ -125,10 +127,16 @@ python tools/audio_validator/app.py
 ```
 Open `http://127.0.0.1:8010` to confirm the speakers in each recording, then listen to each clip and correct its text. Reviews save to `pilot_asr_verified.jsonl`.
 
+Export the verified turns as Phase 2 input (`data/curated/speaker_segments.jsonl` and `conversations.jsonl`):
+```powershell
+$env:PYTHONPATH="backend"
+python -m app.ingestion.transcript_exporter --overwrite
+```
+
 ### 5. Run Phase 1 Tests
 ```powershell
 $env:PYTHONPATH="backend"
-pytest backend/tests/test_ingestion.py backend/tests/test_audio_validator.py -v
+pytest backend/tests/test_ingestion.py backend/tests/test_audio_validator.py backend/tests/test_transcript_exporter.py -v
 ```
 
 ---

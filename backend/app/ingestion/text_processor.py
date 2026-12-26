@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -197,6 +198,13 @@ def main() -> None:
     write_jsonl(args.out_dir / "whatsapp_conversations.jsonl", conversations)
     write_jsonl(args.out_dir / "whatsapp_segments.jsonl", all_segments)
     print(f"Parsed {len(conversations)} WhatsApp files ({len(all_segments)} messages).")
+    unmatched = [c["conversation_id"] for c in conversations if "mother" not in c["speakers"]]
+    if unmatched:
+        print(
+            f"WARNING: no messages are labelled 'mother' in {unmatched}. Set --mother-name to her exact "
+            "sender name, or move chats that are not with her out of the input folder.",
+            file=sys.stderr,
+        )
 
 
 if __name__ == "__main__":
