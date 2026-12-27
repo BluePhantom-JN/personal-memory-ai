@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import struct
 import sys
+import types
 import wave
 
 from fastapi.testclient import TestClient
@@ -158,6 +159,17 @@ def test_exporter_keeps_only_clean_verified_mother_clips(tmp_path: Path):
     assert [p.name for p in upload.iterdir()] == ["voice_dataset.jsonl"]
 
 
+@pytest.fixture
+def ipython_stub(monkeypatch) -> None:
+    """The notebook imports IPython, which the backend requirements do not install."""
+    display = types.ModuleType("IPython.display")
+    display.Audio = display.FileLink = display.display = lambda *args, **kwargs: None
+    package = types.ModuleType("IPython")
+    package.display = display
+    monkeypatch.setitem(sys.modules, "IPython", package)
+    monkeypatch.setitem(sys.modules, "IPython.display", display)
+
+
 def _code_cells() -> list[str]:
     nb = json.loads(NOTEBOOK.read_text(encoding="utf-8"))
     cells = ["".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code"]
@@ -173,7 +185,7 @@ def _run(cell: str, ns: dict) -> None:
     exec(compile("\n".join(l for l in cell.split("\n") if not l.lstrip().startswith("!")), "cell", "exec"), ns)
 
 
-def test_notebook_dry_run_uses_real_clips_not_generated_ones(tmp_path: Path, monkeypatch):
+def test_notebook_dry_run_uses_real_clips_not_generated_ones(tmp_path: Path, monkeypatch, ipython_stub):
     monkeypatch.chdir(tmp_path)
     cells = _code_cells()
     config = cells[0].replace("RUNTIME = 'auto'", "RUNTIME = 'local'").replace(
@@ -202,7 +214,9 @@ def test_notebook_dry_run_uses_real_clips_not_generated_ones(tmp_path: Path, mon
     assert list(ns["CANDIDATE_REPORTS"]) == ["indicf5"]
 
 
-def test_notebook_benchmark_records_silent_sentence_and_continues(tmp_path: Path, monkeypatch):
+def test_notebook_benchmark_records_silent_sentence_and_continues(
+    tmp_path: Path, monkeypatch, ipython_stub
+):
     monkeypatch.chdir(tmp_path)
     cells = _code_cells()
     ns: dict = {}
