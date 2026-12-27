@@ -86,8 +86,12 @@ class MemoryManager:
         settings: Settings | None = None,
         *,
         use_in_memory: bool = False,
+        embedder: BaseEmbedder | None = None,
     ) -> MemoryManager:
-        """Build a MemoryManager from Settings without silent fallback for live URIs."""
+        """Build a MemoryManager from Settings without silent fallback for live URIs.
+
+        Pass `embedder` to share one loaded model between managers.
+        """
         cfg = settings or get_settings()
         if use_in_memory:
             mongo = create_mongo_store("memory://", cfg.mongodb_db_name)
@@ -114,7 +118,7 @@ class MemoryManager:
                 timeout=cfg.qdrant_timeout_seconds,
             )
 
-        embedder = create_embedder(
+        embedder = embedder or create_embedder(
             backend=cfg.embedding_backend,
             model_name=cfg.embedding_model,
             dense_dim=cfg.embedding_dense_dim,

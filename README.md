@@ -17,6 +17,7 @@ Private, local-first, multilingual (Tamil / English / Tamil-English mixed) perso
 | **Phase 3** | LLM, `personality.yaml`, prompt builder, response validator | [phase-3-llm-personality.md](docs/phase-3-llm-personality.md) | Complete |
 | **Phase 4** | Voice ASR/TTS (`IndicF5` / `Indic-Speak`) & `/chat/voice` | [phase-4-voice.md](docs/phase-4-voice.md) | Complete |
 | **Phase 5** | Angular UI (Conversation, Memory Archive, Recording Library, Eval) | [phase-5-angular-ui.md](docs/phase-5-angular-ui.md) | In progress (Conversation screen done) |
+| **Personas** | Separate memories, personality, and voice for Mom and Sister | [personas.md](docs/personas.md) | Code complete; Sister calls not yet transcribed |
 | **Phase 6** | Controlled Experiments 1–3 & optional Colab QLoRA fine-tuning | [phase-6-finetuning-eval.md](docs/phase-6-finetuning-eval.md) | Planned |
 
 Full architecture diagrams and working flows live in [docs/README.md](docs/README.md).
@@ -69,6 +70,17 @@ mother-ai/
 
 ---
 
+## Personas — Mom and Sister
+
+The app holds two separate sets of memories, `mother` (default) and `sister`. Each has its own database, collection, personality, chat history, and voice clips. Pick one with the switcher at the top of the UI, `persona_id` in the API, or `--persona` in the tools. **All commands for both: [docs/personas.md](docs/personas.md).** The phase sections below show the `mother` commands.
+
+Quick check with the backend running:
+```powershell
+Invoke-RestMethod http://127.0.0.1:8000/api/v1/personas | Select-Object persona_id, display_name, has_reference_voice
+```
+
+---
+
 ## Phase 1 — Operate Dataset & Audio Pipeline
 
 Full walkthrough: [docs/phase-1-dataset-audio.md](docs/phase-1-dataset-audio.md)
@@ -88,7 +100,7 @@ python -m app.ingestion.inventory
 python -m app.ingestion.audio_processor --pilot-minutes 45
 
 # 3. Parse WhatsApp .txt exports (replace names with exact WhatsApp sender names)
-python -m app.ingestion.text_processor --mother-name "Amma" --son-name "Aravind"
+python -m app.ingestion.text_processor --out-dir data/curated/mother --mother-name "<exact sender name>" --son-name "<your exact sender name>"
 
 # 4. Validate curated JSONL files and check clean mother-only voice minutes
 python -m app.ingestion.dataset_validator
@@ -99,7 +111,7 @@ python -m app.ingestion.dataset_validator
 - `data/intermediate/normalized_audio/` (16 kHz mono WAVs)
 - `data/intermediate/audio_quality.json` & `normalization_report.json`
 - `data/intermediate/pilot_audio/` + `pilot_manifest.json`
-- `data/curated/whatsapp_conversations.jsonl` & `whatsapp_segments.jsonl`
+- `data/curated/mother/whatsapp_conversations.jsonl` & `whatsapp_segments.jsonl`
 
 ### 3. Run 2-Speaker Diarization & Dual ASR (Colab OR Kaggle GPU)
 Both dedicated notebooks run `pyannote/speaker-diarization-3.1` (`num_speakers=2`) + **`faster-whisper`** + **AI4Bharat `IndicConformer` (NeMo)** in one notebook using isolated `uv` environments:
@@ -114,23 +126,23 @@ Both dedicated notebooks run `pyannote/speaker-diarization-3.1` (`num_speakers=2
   - Download `pilot_asr_comparison.jsonl` from `/kaggle/working/pilot_outputs/`.
 
 - **Full-batch audio (Kaggle GPU + IndicConformer):** [notebooks/02_batch_transcription.ipynb](notebooks/02_batch_transcription.ipynb)
-  - Attach a **Private** Kaggle Dataset containing `data/intermediate/normalized_audio/*.wav` (or set `GDRIVE_FILE_ID` in the optional Drive download cell).
-  - Runs resumable 2-speaker diarization (`pyannote.audio`) + overlap flagging (`overlapping: true/false`) + AI4Bharat `IndicConformer` Tamil ASR with live `tqdm` progress bars, saving `batch_transcripts.jsonl` and `batch_progress.json` under `/kaggle/working/transcripts/`.
+  - Stage the calls with `app.ingestion.subset_selector`, attach them as a **Private** Kaggle Dataset, and set `PERSONA_ID` in the first code cell (or set `GDRIVE_FILE_ID` in the optional Drive download cell).
+  - Runs resumable 2-speaker diarization (`pyannote.audio`) + overlap flagging (`overlapping: true/false`) + AI4Bharat `IndicConformer` Tamil ASR with live `tqdm` progress bars, saving `batch_transcripts.jsonl` and `batch_progress.json` under `/kaggle/working/transcripts_<persona>/`.
   - Uses every visible GPU, so choose `GPU T4 x2`. Settings: `NUM_GPUS`, `INDIC_BATCH_SIZE`.
   - Optional: add a `skip_files.txt` to the dataset so pilot calls are not transcribed again ([how](docs/phase-1-dataset-audio.md)).
-  - Download `batch_transcripts.jsonl` to `data/intermediate/transcripts/` for verification in the Audio Validator.
+  - Download `batch_transcripts.jsonl` to `data/intermediate/transcripts/<persona>/` for verification in the Audio Validator.
 
 ### 4. Validate Audio, Name Speakers & Verify Transcripts (Local Web App)
 Place the downloaded `pilot_asr_comparison.jsonl` in `data/intermediate/pilot_outputs/`, then launch the local [Audio Validator](tools/audio_validator/README.md):
 ```powershell
-python tools/audio_validator/app.py
+python tools/audio_validator/app.py --persona mother
 ```
 Open `http://127.0.0.1:8010` to confirm the speakers in each recording, then listen to each clip and correct its text. Reviews save to `pilot_asr_verified.jsonl`.
 
-Export the verified turns as Phase 2 input (`data/curated/speaker_segments.jsonl` and `conversations.jsonl`):
+Export the verified turns as Phase 2 input (`data/curated/mother/speaker_segments.jsonl` and `conversations.jsonl`):
 ```powershell
 $env:PYTHONPATH="backend"
-python -m app.ingestion.transcript_exporter --overwrite
+python -m app.ingestion.transcript_exporter --input data/intermediate/transcripts/mother/batch_transcripts_verified.jsonl --out-dir data/curated/mother --overwrite
 ```
 
 ### 5. Run Phase 1 Tests
@@ -152,12 +164,13 @@ docker compose -f docker/docker-compose.yml up -d
 ```
 
 ### 2. Load Curated JSONL Datasets into MongoDB + Qdrant
-Reads any present files under `data/curated/` (`conversations.jsonl`, `whatsapp_conversations.jsonl`, `speaker_segments.jsonl`, `whatsapp_segments.jsonl`, `memories.jsonl`, `personality_observations.jsonl`), skips missing optional files cleanly, creates 3–8 turn overlapping chunks, excludes `generated` records from factual Qdrant indexing, and prints JSON counts only:
+Reads any present files under the persona's `data/curated/<persona>/` (`conversations.jsonl`, `whatsapp_conversations.jsonl`, `speaker_segments.jsonl`, `whatsapp_segments.jsonl`, `memories.jsonl`, `personality_observations.jsonl`), skips missing optional files cleanly, creates 3–8 turn overlapping chunks, excludes `generated` records from factual Qdrant indexing, and prints JSON counts only:
 ```powershell
 $env:PYTHONPATH="backend"
-.\.venv\Scripts\python.exe -m app.memory.loader --curated-dir data/curated
+.\.venv\Scripts\python.exe -m app.memory.loader --persona mother
 ```
 Optional flags:
+- `--persona sister`: load the other persona into its own database and collection
 - `--in-memory`: run with in-memory stores for dry-run validation
 - `--embedding-backend bge_m3|local_fallback|auto`: select `BAAI/bge-m3` or CPU fallback
 - `--recreate-collection`: drop and rebuild the Qdrant hybrid collection
@@ -192,7 +205,7 @@ $env:PYTHONPATH="backend"
 To evaluate against your own local curated dataset in-memory or against live services:
 ```powershell
 $env:PYTHONPATH="backend"
-.\.venv\Scripts\python.exe -m app.memory.evaluate --dataset data/evaluation/retrieval_test.jsonl --curated-dir data/curated --in-memory --report-out data/evaluation/curated_eval_report.json
+.\.venv\Scripts\python.exe -m app.memory.evaluate --dataset data/evaluation/retrieval_test.jsonl --curated-dir data/curated/mother --in-memory --report-out data/evaluation/curated_eval_report.json
 ```
 **Expected outputs (gitignored):**
 - `data/evaluation/retrieval_test.jsonl` (60 questions)
@@ -254,7 +267,7 @@ $env:PYTHONPATH="backend"
   --embedding-backend local_fallback `
   --provider local_fallback
 ```
-To evaluate against local curated data in-memory, pass `--dataset data/evaluation/response_test.jsonl --curated-dir data/curated --in-memory`.  
+To evaluate against local curated data in-memory, pass `--dataset data/evaluation/response_test.jsonl --curated-dir data/curated/mother --in-memory`.  
 **Expected outputs (gitignored):** `data/evaluation/response_test.jsonl`, `experiment_1_no_rag.jsonl`, `experiment_2_with_rag.jsonl`, and `chat_eval_report.json` (all tagged `ai_generated: true`).
 
 ### 4. Run Phase 3 Tests
@@ -331,7 +344,7 @@ Or evaluate against a curated `voice_dataset.jsonl` and clean mother reference c
 ```powershell
 $env:PYTHONPATH="backend"
 .\.venv\Scripts\python.exe -m app.voice.voice_evaluator `
-  --voice-dataset data/curated/voice_dataset.jsonl `
+  --voice-dataset data/curated/mother/voice_dataset.jsonl `
   --reference-audio "<path-to-clean-mother-clip.wav>" `
   --report-out data/evaluation/voice_eval_report.json
 ```
@@ -340,7 +353,7 @@ $env:PYTHONPATH="backend"
 ### 4. Run Colab / Kaggle GPU Evaluation Notebook
 Open [notebooks/03_tts_voice_evaluation.ipynb](notebooks/03_tts_voice_evaluation.ipynb) in Google Colab or Kaggle (`RUNTIME = 'auto'`):
 - By default (`USE_SYNTHETIC_FIXTURES = True`), the notebook auto-generates a synthetic 16 kHz mono PCM WAV reference clip and `voice_dataset.jsonl` and runs all 36 benchmark sentences as a dry run with test tones (**XTTS-v2** and **Indic-Speak** are excluded).
-- When ready for live GPU cloning, run `python -m app.voice.dataset_exporter` and upload `data/curated/voice_upload/` (reference WAVs with matching `.txt` transcripts) to private Drive (`MyDrive/mother_ai/`) or a private Kaggle Dataset ([full guide](docs/phase-4-voice-synthesis.md)), set `LOAD_GPU_TTS_WEIGHTS = True`, and optionally set `ENABLE_GPU_HTTP_SERVER = True` to expose `/synthesize` via `cloudflared` or `ngrok` for `VOICE_TTS_COLAB_URL`.
+- When ready for live GPU cloning, run `python -m app.voice.dataset_exporter` for the persona ([commands](docs/personas.md)) and upload `data/curated/<persona>/voice_upload/` (reference WAVs with matching `.txt` transcripts) to private Drive (`MyDrive/mother_ai/`) or a private Kaggle Dataset ([full guide](docs/phase-4-voice-synthesis.md)), set `LOAD_GPU_TTS_WEIGHTS = True`, and optionally set `ENABLE_GPU_HTTP_SERVER = True` to expose `/synthesize` via `cloudflared` or `ngrok` for `VOICE_TTS_COLAB_URL`.
 
 ### 5. Run Phase 4 & Full Test Suite
 ```powershell
@@ -377,6 +390,6 @@ npm test -- --watch=false
 ---
 
 ## Privacy Rules
-- Never commit anything under `data/raw/`, `data/intermediate/`, `data/curated/`, `data/evaluation/`, or `.env`.
+- Never commit anything under `data/raw/`, `data/intermediate/`, `data/curated/`, `data/evaluation/`, `data/archive/`, or `.env`.
 - Keep original `.mp3` files and WhatsApp `.txt` exports read-only.
 - Keep your Google Drive pilot folder private and do not share Colab notebook outputs publicly.

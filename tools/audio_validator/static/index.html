@@ -55,8 +55,8 @@ main { flex: 1; min-height: 0; }
 .lane { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); margin-top: 10px; }
 .lane .quote { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pick button[aria-pressed=true] { background: var(--tint); color: var(--accent); }
-.pick button.mother[aria-pressed=true], .who.mother { background: var(--mother-bg); color: var(--mother); }
-.pick button.son[aria-pressed=true], .who.son { background: var(--son-bg); color: var(--son); }
+.pick button.primary[aria-pressed=true], .who.primary { background: var(--mother-bg); color: var(--mother); }
+.pick button.counterpart[aria-pressed=true], .who.counterpart { background: var(--son-bg); color: var(--son); }
 .playing { border-color: var(--accent); background: var(--tint); }
 
 #text { display: grid; grid-template-columns: 250px minmax(0, 1fr); height: 100%; }
@@ -118,10 +118,10 @@ dialog td { padding: 4px 14px 4px 0; vertical-align: top; }
     <div class="scroll" id="turnsPane"><div class="col">
       <div class="row sticky">
         <div class="seg" id="queue">
-          <button data-v="voice">Mother's voice clips</button><button data-v="speech">All speech over 1s</button><button data-v="all">Everything</button>
+          <button data-v="voice" id="voiceQueue">Voice clips</button><button data-v="speech">All speech over 1s</button><button data-v="all">Everything</button>
         </div>
         <span class="grow"></span>
-        <button id="swapRec" title="Swap mother and son for this whole recording">Swap speakers in this recording</button>
+        <button id="swapRec" title="Swap the two speakers for this whole recording">Swap speakers in this recording</button>
       </div>
       <div id="turns"></div>
     </div></div>
@@ -230,7 +230,8 @@ async function loadOverview() {
   $('nSpeakers').textContent = `(${o.recordings.todo})`;
   $('nText').textContent = `(${o.queues[prefs.queue].todo})`;
   const min = voice.done_sec / 60;
-  $('goalText').textContent = `${min.toFixed(1)} of ${GOAL_MIN} min of mother's voice`;
+  $('goalText').textContent = `${min.toFixed(1)} of ${GOAL_MIN} min of ${o.voice_speaker}'s voice`;
+  $('voiceQueue').textContent = `${title(o.voice_speaker)}'s voice clips`;
   $('goalBar').style.width = Math.min(100, min / GOAL_MIN * 100) + '%';
   const notes = [o.warning, o.missing_audio.length && `${o.missing_audio.length} recordings have no WAV file on this computer. They are listed last.`].filter(Boolean);
   $('notice').textContent = notes.join(' '); $('notice').hidden = !notes.length;
@@ -294,7 +295,7 @@ function card(it, i) {
         el('div', { class: 'grow' }, el('div', { class: 'quote' }, sample.text || '(no draft text)'),
           el('div', { class: 'small muted num' }, `${s.clips} clips, ${s.seconds}s. ${why}`)),
         el('div', { class: 'seg pick' },
-          ...names.map(n => el('button', { class: n, 'aria-pressed': spk.picks[i][j] === n, onclick: e => { e.stopPropagation(); spk.active = i; spk.lane = j; spk.picks[i][j] = n; renderSpeakers(); } }, title(n))),
+          ...names.map(n => el('button', { class: tone(n), 'aria-pressed': spk.picks[i][j] === n, onclick: e => { e.stopPropagation(); spk.active = i; spk.lane = j; spk.picks[i][j] = n; renderSpeakers(); } }, title(n))),
           el('button', { title: 'Add another name', 'aria-label': 'Add another name', onclick: e => { e.stopPropagation(); addName(i, j); } }, '+')));
     }));
 }
@@ -409,7 +410,9 @@ function renderTurns() {
     ...rec.segments.map(s => s.segment_id === activeId ? editor(s) : turn(s)));
   scrollActive('#turns .active');
 }
-const whoTag = s => el('span', { class: 'who ' + (['mother', 'son'].includes(s.speaker) ? s.speaker : '') }, s.speaker ? title(s.speaker) : 'Unnamed');
+// The first two speakers are the persona and you; they get the two colours.
+const tone = name => ['primary', 'counterpart'][overview.speakers.indexOf(name)] || '';
+const whoTag = s => el('span', { class: 'who ' + tone(s.speaker) }, s.speaker ? title(s.speaker) : 'Unnamed');
 function turn(s) {
   const state = s.rejected ? 'Unusable' : s.verified ? '✓' : s.overlapping ? 'Overlap' : '';
   return el('div', { class: `turn ${s.queues.includes(prefs.queue) ? '' : 'context'} ${s.rejected ? 'rejected' : ''}`,
