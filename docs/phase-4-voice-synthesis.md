@@ -59,12 +59,12 @@ Do this before the full batch.
 2. Export the clips:
    ```powershell
    $env:PYTHONPATH="backend"
-   .\.venv\Scripts\python.exe -m app.voice.dataset_exporter --overwrite
+   .\.venv\Scripts\python.exe -m app.voice.dataset_exporter --input data/intermediate/transcripts/mother/batch_transcripts_verified.jsonl --out-dir data/curated/mother --overwrite
    ```
-   This writes `data/curated/voice_upload/` with up to 10 pairs named `mother_ref_NN.wav` and `mother_ref_NN.txt`. `--overwrite` replaces the previous export, so correct transcripts in the Audio Validator, not in the `.txt` files.
+   For Sister, use her files, `--out-dir data/curated/sister`, and `--speaker sister`; the clips are then named `sister_ref_NN`. This writes `data/curated/mother/voice_upload/` with up to 10 pairs named `mother_ref_NN.wav` and `mother_ref_NN.txt`. `--overwrite` replaces the previous export, so correct transcripts in the Audio Validator, not in the `.txt` files.
 3. Upload only the `voice_upload` folder: either zip it to Google Drive and set `GDRIVE_LINK` in Cell 1 (`gdown` needs **Anyone with the link** sharing, so turn it off after the download), or attach it as a **private** Kaggle Dataset. It contains no call filenames or phone numbers.
 4. Accept the terms on the [IndicF5 page](https://huggingface.co/ai4bharat/IndicF5) and add your `HF_TOKEN` secret in Kaggle.
-5. In [notebook 03](../notebooks/03_tts_voice_evaluation.ipynb), set `LOAD_GPU_TTS_WEIGHTS = True` in Cell 1. Turn on GPU and Internet.
+5. In [notebook 03](../notebooks/03_tts_voice_evaluation.ipynb), set `PERSONA_ID` and `LOAD_GPU_TTS_WEIGHTS = True` in Cell 1. Turn on GPU and Internet.
 6. Run Cells 1 to 4b. Cell 4 must report `indicf5_gpu`. Cell 4b plays each original clip followed by the cloned voice.
 7. Put the best clip's name in `REFERENCE_CLIP`, re-run Cell 1, then run Cell 5 for all 36 test sentences.
 
@@ -79,8 +79,8 @@ Use [notebook 02](../notebooks/02_batch_transcription.ipynb). At pilot speed, al
 1. Start with about 10 hours: longer calls, spread across years and both call folders. The pilot's mapped speakers come from only one folder.
 2. Attach the audio as a **private Kaggle Dataset**. Avoid the Google Drive cell for the full archive: the ZIPs and extracted WAVs together exceed 40 GB in `/kaggle/working`.
 3. Call filenames contain phone numbers. Rename the uploaded copies and keep the name mapping locally. Leave out the pilot calls, or list them under their uploaded names in a `skip_files.txt` beside the WAVs. Restore the original names in the results before exporting, so audio and call dates can be found.
-4. Download `batch_transcripts.jsonl` **and** `batch_progress.json` after every session. Restore both to `/kaggle/working/transcripts/` before the next one. This also keeps `conversation_id` values unique across batches. IDs start with `batch_conv_`, so they do not clash with the pilot.
-5. Put the results in `data/intermediate/transcripts/` and open them in the Audio Validator.
+4. Download `batch_transcripts.jsonl` **and** `batch_progress.json` after every session. Restore both to `/kaggle/working/transcripts_<persona>/` before the next one. This also keeps `conversation_id` values unique across batches. IDs start with `batch_conv_`, so they do not clash with the pilot.
+5. Put the results in `data/intermediate/transcripts/<persona>/` and open them in the Audio Validator.
 
 **Speaker mapping:** `SPEAKER_00` can be her in one call and the other person in the next. Mapping 2,910 files by hand is not practical. Before the full run, add automatic matching: compare each speaker's voice embedding with her verified clips, then review only the uncertain calls.
 
@@ -88,13 +88,13 @@ Use [notebook 02](../notebooks/02_batch_transcription.ipynb). At pilot speed, al
 
 Run the same exporter after verifying batch transcripts. It reads the verified pilot and batch files and keeps a segment only when all of these hold:
 
-- `speaker == "mother"` and `verified == true`
+- `speaker` is the persona (`--speaker`, default `mother`) and `verified == true`
 - no overlap (calculated from the turns when the field is missing, as in the pilot file)
 - `text_original` is filled in
 - length is 2.5 to 12 seconds
 - audio is not clipped or very quiet (background noise is not measured, so listen for it)
 
-It writes `data/curated/voice_dataset.jsonl` and one WAV per segment in `data/curated/voice_clips/`, and prints how many segments were rejected and why.
+It writes `data/curated/<persona>/voice_dataset.jsonl` and one WAV per segment in `data/curated/<persona>/voice_clips/`, and prints how many segments were rejected and why.
 
 If pilot and batch files reuse the same `segment_id`, the exporter stops. Export them separately with `--input` and `--out-dir`.
 

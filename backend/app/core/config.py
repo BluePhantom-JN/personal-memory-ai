@@ -50,6 +50,10 @@ class Settings(BaseSettings):
     retrieval_min_sparse_score: float = 0.15
     retrieval_min_hybrid_score: float = 0.0
 
+    # Personas (mother, sister): each has its own database, collection, personality, and voice
+    personas_config_path: Path = Path("./backend/app/core/personas.yaml")
+    default_persona_id: str = "mother"
+
     # Ingestion defaults (2-speaker calls: mother + son)
     default_num_speakers: int = 2
     audio_target_sample_rate: int = 16000

@@ -125,7 +125,7 @@ Choose any of these 4 ways to supply it (without modifying your original file):
 
 > **Reference transcript:** `IndicF5` needs the exact words spoken in the clip. Save them as a `.txt` file with the same name next to the clip, or pass `--ref-text` (CLI) or `reference_text` (API). Uploaded clips always need `reference_text`.
 
-> **Precedence order:** uploaded `reference_audio` > `reference_audio_path` > `VOICE_DEFAULT_REFERENCE_AUDIO` > no-reference fallback.
+> **Precedence order:** uploaded `reference_audio` > `reference_audio_path` > `VOICE_DEFAULT_REFERENCE_AUDIO` (`mother` only) > the persona's first `<speaker>_ref_*.wav` > no-reference fallback. Without a clip, `sister` is refused on cloning backends ([personas.md](personas.md)).
 
 ---
 

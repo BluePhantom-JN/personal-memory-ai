@@ -22,6 +22,7 @@ import json
 import os
 import shutil
 from pathlib import Path
+import sys
 import threading
 import time
 from typing import Any
@@ -55,8 +56,8 @@ REVIEW_FIELDS = ("speaker", "text_original", "verified", "rejected")
 # Pitch guess. Boundaries were read off the hand-labelled pilot calls.
 PITCH_SPLIT_HZ = 230.0
 PITCH_MIN_GAP_HZ = 40.0
-PITCH_SINGLE_MOTHER_HZ = 250.0
-PITCH_SINGLE_SON_HZ = 200.0
+PITCH_SINGLE_HIGH_HZ = 250.0
+PITCH_SINGLE_LOW_HZ = 200.0
 PITCH_MIN_FRAMES = 40
 
 
@@ -199,6 +200,10 @@ def discover_audio_files(
     return found
 
 
+def _is_under(path: Path, folder: Path) -> bool:
+    return path.resolve().is_relative_to(folder.resolve())
+
+
 def discover_jsonl_files(base_dir: Path) -> list[str]:
     if not base_dir.exists():
         return []
@@ -302,8 +307,10 @@ def pitch_values(wav_path: Path, spans: list[tuple[float, float]]) -> list[float
     return values
 
 
-def guess_speakers(pitch: dict[str, float | None]) -> dict[str, dict[str, Any]]:
-    """Guess mother/son from the median pitch of each raw speaker. `confident` means clear-cut."""
+def guess_speakers(
+    pitch: dict[str, float | None], higher: str = "mother", lower: str = "son"
+) -> dict[str, dict[str, Any]]:
+    """Name each raw speaker from its median pitch. `confident` means clear-cut."""
     known = {raw: hz for raw, hz in pitch.items() if hz is not None}
     if len(pitch) == 2 and len(known) == 2:
         low, high = sorted(known, key=lambda raw: known[raw])
@@ -312,14 +319,14 @@ def guess_speakers(pitch: dict[str, float | None]) -> dict[str, dict[str, Any]]:
             and known[low] < PITCH_SPLIT_HZ <= known[high]
         )
         return {
-            high: {"speaker": "mother", "confident": confident, "hz": round(known[high])},
-            low: {"speaker": "son", "confident": confident, "hz": round(known[low])},
+            high: {"speaker": higher, "confident": confident, "hz": round(known[high])},
+            low: {"speaker": lower, "confident": confident, "hz": round(known[low])},
         }
     return {
         raw: {
-            "speaker": "mother" if hz >= PITCH_SPLIT_HZ else "son",
+            "speaker": higher if hz >= PITCH_SPLIT_HZ else lower,
             "confident": len(pitch) == 1
-            and (hz >= PITCH_SINGLE_MOTHER_HZ or hz <= PITCH_SINGLE_SON_HZ),
+            and (hz >= PITCH_SINGLE_HIGH_HZ or hz <= PITCH_SINGLE_LOW_HZ),
             "hz": round(hz),
         }
         for raw, hz in known.items()
@@ -395,14 +402,23 @@ class ValidatorState:
         jsonl_path: Path | None,
         audio_dirs: list[Path],
         *,
+        voice_speaker: str = VOICE_SPEAKER,
+        default_speakers: list[str] | None = None,
+        dataset_dir: Path | None = None,
+        hidden_dirs: list[Path] | None = None,
         show_progress: bool = False,
     ) -> None:
+        """`dataset_dir` limits which ASR files can be opened; `hidden_dirs` belong to other personas."""
+        self.voice_speaker = voice_speaker
+        self.default_speakers = list(default_speakers or DEFAULT_SPEAKERS)
+        self.dataset_dir = dataset_dir
+        self.hidden_dirs = hidden_dirs or []
         self.audio_dirs = audio_dirs
         self.show_progress = show_progress
         self._lock = threading.RLock()
         self.audio_map: dict[str, Path] = {}
         self.jsonl_path = self._source_for(self._pick_default_jsonl(jsonl_path))
-        self.meta_dir = self.jsonl_path.parent if self.jsonl_path else (DEFAULT_INTERMEDIATE / "pilot_outputs")
+        self.meta_dir = self.jsonl_path.parent if self.jsonl_path else (dataset_dir or DEFAULT_INTERMEDIATE / "pilot_outputs")
         self.out_path = self._derive_out_path(self.jsonl_path)
         self.rows: list[dict[str, Any]] = []
         self._row_lines: list[str] = []
@@ -413,16 +429,29 @@ class ValidatorState:
         self._backup_before_save = False
         self.warning = ""
         self._verified_count: int = 0
-        self.speakers: list[str] = list(DEFAULT_SPEAKERS)
+        self.speakers: list[str] = list(self.default_speakers)
         self.mappings: dict[str, dict[str, str]] = {}
         self.available_jsonls: list[str] = []
         self.clip_cache = _ClipCache()
         self.reload()
 
+    def can_open(self, path: Path) -> bool:
+        """False for another persona's files: their speakers would get this persona's names."""
+        if self.dataset_dir is not None and not _is_under(path, self.dataset_dir):
+            return False
+        return not any(_is_under(path, folder) for folder in self.hidden_dirs)
+
+    def discover(self) -> list[str]:
+        return [
+            rel
+            for rel in discover_jsonl_files(self.dataset_dir or DEFAULT_INTERMEDIATE)
+            if self.can_open(REPO_ROOT / rel)
+        ]
+
     def _pick_default_jsonl(self, explicit: Path | None) -> Path | None:
         if explicit is not None:
             return explicit
-        candidates = [
+        candidates = [] if self.dataset_dir else [
             DEFAULT_INTERMEDIATE / "pilot_outputs" / "pilot_asr_verified.jsonl",
             DEFAULT_INTERMEDIATE / "pilot_outputs" / "pilot_asr_comparison.jsonl",
             DEFAULT_INTERMEDIATE / "transcripts" / "batch_transcripts_verified.jsonl",
@@ -431,7 +460,7 @@ class ValidatorState:
         for c in candidates:
             if c.exists():
                 return c
-        discovered = discover_jsonl_files(DEFAULT_INTERMEDIATE)
+        discovered = self.discover()
         return (REPO_ROOT / discovered[0]) if discovered else None
 
     @staticmethod
@@ -514,7 +543,7 @@ class ValidatorState:
             self.audio_map = discover_audio_files(
                 self.audio_dirs, show_progress=self.show_progress
             )
-            self.available_jsonls = discover_jsonl_files(DEFAULT_INTERMEDIATE)
+            self.available_jsonls = self.discover()
             self.clip_cache.clear()
             if self.jsonl_path and self.jsonl_path.exists():
                 self.meta_dir = self.jsonl_path.parent
@@ -525,14 +554,14 @@ class ValidatorState:
             if self.speakers_file.exists():
                 saved = json.loads(self.speakers_file.read_text(encoding="utf-8"))
                 if isinstance(saved, list):
-                    merged = list(DEFAULT_SPEAKERS)
+                    merged = list(self.default_speakers)
                     for name in saved:
                         s = str(name).strip()
                         if s and s not in merged:
                             merged.append(s)
                     self.speakers = merged
             else:
-                self.speakers = list(DEFAULT_SPEAKERS)
+                self.speakers = list(self.default_speakers)
 
             # Include any speaker names already present in rows
             for r in self.rows:
@@ -654,7 +683,7 @@ class ValidatorState:
         duration = _duration(row)
         if queue == "speech":
             return duration >= SPEECH_MIN_SEC and not self._overlaps[idx]
-        return (row.get("speaker") or "") == VOICE_SPEAKER and self._is_voice_length(idx)
+        return (row.get("speaker") or "") == self.voice_speaker and self._is_voice_length(idx)
 
     def _is_voice_length(self, idx: int) -> bool:
         return not self._overlaps[idx] and VOICE_MIN_SEC <= _duration(self.rows[idx]) <= VOICE_MAX_SEC
@@ -690,6 +719,7 @@ class ValidatorState:
                 "out_path": _rel_repo_path(self.out_path),
                 "datasets": self.list_datasets(),
                 "speakers": list(self.speakers),
+                "voice_speaker": self.voice_speaker,
                 "total": len(self.rows),
                 "verified": self._verified_count,
                 "rejected": rejected,
@@ -702,7 +732,7 @@ class ValidatorState:
     def list_datasets(self) -> list[dict[str, str]]:
         labels = {"pilot_asr_comparison.jsonl": "Pilot", "batch_transcripts.jsonl": "Batch"}
         found: dict[str, dict[str, str]] = {}
-        paths = [REPO_ROOT / p for p in discover_jsonl_files(DEFAULT_INTERMEDIATE)]
+        paths = [REPO_ROOT / p for p in self.discover()]
         if self.jsonl_path:
             paths.append(self.jsonl_path)
         for path in paths:
@@ -739,7 +769,9 @@ class ValidatorState:
                     values[len(values) // 2] if len(values) >= PITCH_MIN_FRAMES else None
                 )
 
-        guesses = guess_speakers({raw: self._pitch_cache[(source_file, raw)] for raw in by_raw})
+        guesses = guess_speakers(
+            {raw: self._pitch_cache[(source_file, raw)] for raw in by_raw}, *self.default_speakers[:2]
+        )
         mapped = self.mappings.get(source_file, {})
         info = []
         for raw in sorted(by_raw):
@@ -1024,12 +1056,20 @@ def create_app(
     jsonl_path: Path | None = None,
     audio_dirs: list[Path] | None = None,
     *,
+    voice_speaker: str = VOICE_SPEAKER,
+    default_speakers: list[str] | None = None,
+    dataset_dir: Path | None = None,
+    hidden_dirs: list[Path] | None = None,
     show_progress: bool = False,
 ) -> FastAPI:
     app = FastAPI(title="Mother AI — Audio Validator", version="2.0.0")
     state = ValidatorState(
         jsonl_path=jsonl_path,
         audio_dirs=audio_dirs or DEFAULT_AUDIO_DIRS,
+        voice_speaker=voice_speaker,
+        default_speakers=default_speakers,
+        dataset_dir=dataset_dir,
+        hidden_dirs=hidden_dirs,
         show_progress=show_progress,
     )
     app.state.validator = state
@@ -1046,7 +1086,7 @@ def create_app(
             payload: dict[str, Any] = {
                 "jsonl_path": jsonl_rel,
                 "out_path": out_rel,
-                "available_jsonls": discover_jsonl_files(DEFAULT_INTERMEDIATE),
+                "available_jsonls": state.discover(),
                 "audio_count": len(state.audio_map),
                 "missing_audio": [f for f in files if f not in state.audio_map],
                 "files": files,
@@ -1203,10 +1243,50 @@ def create_app(
         candidate = _safe_resolve_under(REPO_ROOT / "data", REPO_ROOT / payload.path)
         if not candidate.exists() or candidate.suffix != ".jsonl":
             raise HTTPException(status_code=404, detail=f"JSONL not found: {payload.path}")
+        if not state.can_open(candidate):
+            raise HTTPException(status_code=400, detail="That file belongs to another persona. Restart with --persona.")
         state.switch_jsonl(candidate)
         return {"selected": payload.path, "total": len(state.rows)}
 
     return app
+
+
+def persona_options(
+    persona_id: str | None,
+    jsonl: Path | None = None,
+    voice_speaker: str | None = None,
+    speakers: list[str] | None = None,
+) -> dict[str, Any]:
+    """Turn the CLI flags into `create_app` options, using the backend's persona registry."""
+    sys.path.insert(0, str(REPO_ROOT / "backend"))
+    from app.core.personas import DEFAULT_PERSONA_ID, get_persona_registry
+
+    registry = get_persona_registry()
+    folders = {p.persona_id: DEFAULT_INTERMEDIATE / "transcripts" / p.persona_id for p in registry}
+    owner = next((pid for pid, folder in folders.items() if jsonl and _is_under(jsonl, folder)), None)
+    if persona_id and owner and owner != persona_id:
+        raise ValueError(f"--jsonl belongs to persona '{owner}', not '{persona_id}'.")
+    persona = registry.get(persona_id or owner or DEFAULT_PERSONA_ID)
+
+    voice = voice_speaker or persona.primary_speaker
+    if speakers is None:
+        speakers = [voice, persona.counterpart_speaker]
+    if voice != speakers[0]:
+        speakers = [voice, *(name for name in speakers if name != voice)]
+    if len(set(speakers)) < 2 or len(set(speakers)) != len(speakers):
+        raise ValueError("--speakers needs at least two different names.")
+
+    # Pilot and older batch files are the mother's, so only other personas are kept to one folder.
+    # An explicit --jsonl elsewhere is still allowed; its own folder is used then.
+    dataset_dir = None if persona.persona_id == DEFAULT_PERSONA_ID else folders[persona.persona_id]
+    if dataset_dir and jsonl and owner is None:
+        dataset_dir = jsonl.resolve().parent
+    return {
+        "voice_speaker": voice,
+        "default_speakers": speakers,
+        "dataset_dir": dataset_dir,
+        "hidden_dirs": [folder for pid, folder in folders.items() if pid != persona.persona_id],
+    }
 
 
 def main() -> None:
@@ -1214,6 +1294,9 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(description="Run local Audio Validator web UI.")
     parser.add_argument("--jsonl", type=Path, default=None, help="Path to pilot_asr_comparison.jsonl")
+    parser.add_argument("--persona", help="Whose calls these are, e.g. mother or sister. Default: taken from --jsonl, else mother.")
+    parser.add_argument("--voice-speaker", help="Speaker of the 'voice clips' queue. Default: the persona's.")
+    parser.add_argument("--speakers", nargs="+", metavar="NAME", help="Speaker buttons; the first two are used for pitch guesses (higher voice first).")
     parser.add_argument("--audio-dir", type=Path, action="append", default=None, help="Extra WAV directory")
     parser.add_argument("--host", type=str, default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8010)
@@ -1223,7 +1306,11 @@ def main() -> None:
     if args.audio_dir:
         audio_dirs = args.audio_dir + audio_dirs
 
-    app = create_app(jsonl_path=args.jsonl, audio_dirs=audio_dirs, show_progress=True)
+    try:
+        options = persona_options(args.persona, args.jsonl, args.voice_speaker, args.speakers)
+    except (LookupError, ValueError) as exc:
+        parser.error(str(exc))
+    app = create_app(jsonl_path=args.jsonl, audio_dirs=audio_dirs, show_progress=True, **options)
     print(f"Mother AI Audio Validator -> http://{args.host}:{args.port}")
     uvicorn.run(app, host=args.host, port=args.port)
 

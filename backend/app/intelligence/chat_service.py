@@ -7,6 +7,7 @@ from typing import Any
 from uuid import uuid4
 
 from app.core.config import Settings, get_settings
+from app.core.personas import DEFAULT_PERSONA_ID
 from app.intelligence.llm import BaseLLMClient
 from app.intelligence.personality import (
     PersonalityConfig,
@@ -46,6 +47,7 @@ class ChatService:
         min_retrieval_confidence: float = 0.25,
         temperature: float = 0.2,
         max_tokens: int = 512,
+        persona_id: str = DEFAULT_PERSONA_ID,
     ) -> None:
         self.memory_manager = memory_manager
         self.llm_client = llm_client
@@ -55,6 +57,7 @@ class ChatService:
         self.min_retrieval_confidence = min_retrieval_confidence
         self.temperature = temperature
         self.max_tokens = max_tokens
+        self.persona_id = persona_id
 
     def chat(
         self,
@@ -63,6 +66,10 @@ class ChatService:
         persist: bool = True,
     ) -> ChatResponse:
         """Execute a full Phase 3 chat turn and persist as `memory_type='generated'`."""
+        if "persona_id" in request.model_fields_set and request.persona_id != self.persona_id:
+            raise ValueError(
+                f"Request for persona '{request.persona_id}' reached the '{self.persona_id}' chat service."
+            )
         chat_id = f"chat_{uuid4().hex[:16]}"
         session_id = request.session_id or f"sess_{uuid4().hex[:12]}"
         detected_language = resolve_response_language(request.message, hint=request.language)
@@ -89,6 +96,7 @@ class ChatService:
             latency_ms = 0.0
             record = ChatHistoryRecord(
                 chat_id=chat_id,
+                persona_id=self.persona_id,
                 session_id=session_id,
                 user_message=request.message,
                 assistant_reply=reply_text,
@@ -111,6 +119,7 @@ class ChatService:
                 self.memory_manager.mongo.save_chat_record(record)
             return ChatResponse(
                 chat_id=chat_id,
+                persona_id=self.persona_id,
                 session_id=session_id,
                 message=request.message,
                 reply=reply_text,
@@ -207,6 +216,7 @@ class ChatService:
         # 8. Persist turn in MongoDB `chat_history` ALWAYS marked memory_type='generated'
         record = ChatHistoryRecord(
             chat_id=chat_id,
+            persona_id=self.persona_id,
             session_id=session_id,
             user_message=request.message,
             assistant_reply=validated.reply,
@@ -230,6 +240,7 @@ class ChatService:
 
         return ChatResponse(
             chat_id=chat_id,
+            persona_id=self.persona_id,
             session_id=session_id,
             message=request.message,
             reply=validated.reply,
@@ -258,6 +269,7 @@ class ChatService:
         sources = [ChatSource.model_validate(item) for item in (doc.get("sources") or [])]
         return ChatSourcesResponse(
             chat_id=str(doc["chat_id"]),
+            persona_id=self.persona_id,
             session_id=str(doc["session_id"]),
             reply=str(doc["assistant_reply"]),
             detected_language=str(doc.get("detected_language") or "unknown"),
@@ -279,6 +291,7 @@ def build_chat_service(
     memory_manager: MemoryManager,
     llm_client: BaseLLMClient,
     settings: Settings | None = None,
+    persona_id: str = DEFAULT_PERSONA_ID,
 ) -> ChatService:
     """Construct a ChatService using application Settings."""
     cfg = settings or get_settings()
@@ -292,6 +305,7 @@ def build_chat_service(
         min_retrieval_confidence=cfg.chat_min_retrieval_confidence,
         temperature=cfg.llm_temperature,
         max_tokens=cfg.llm_max_tokens,
+        persona_id=persona_id,
     )
 
 
@@ -317,6 +331,7 @@ class Phase3VoiceChatResponder(BaseVoiceChatResponder):
         response = self.chat_service.chat(
             ChatRequest(
                 message=transcript,
+                persona_id=self.chat_service.persona_id,
                 session_id=self.session_id,
                 language=lang,  # type: ignore[arg-type]
                 use_rag=self.use_rag,

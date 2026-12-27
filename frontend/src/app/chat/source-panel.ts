@@ -10,22 +10,26 @@ import { ChatApi, ChatSource, Turn } from '../core/chat-api';
 })
 export class SourcePanel {
   readonly sources = input.required<ChatSource[]>();
+  readonly personaId = input.required<string>();
+  /** Speaker label of the persona, shown in its own colour. */
+  readonly primarySpeaker = input.required<string>();
   /** The source to bring into view, when opened from a citation. */
   readonly selected = input<number | null>(null);
   readonly closed = output<void>();
 
   private readonly api = inject(ChatApi);
-  /** Turns of each cited conversation, once loaded. */
+  /** Turns of each cited conversation, once loaded. Two personas can share an ID. */
   private readonly turns = signal<Record<string, Turn[]>>({});
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   constructor() {
     effect((onCleanup) => {
+      const persona = this.personaId();
       const ids = new Set(this.sources().map((source) => source.conversation_id));
       // On failure the snippet stays; it is part of the reply itself.
       const requests = [...ids].map((id) =>
-        this.api.turns(id).subscribe({
-          next: (turns) => this.turns.update((all) => ({ ...all, [id]: turns })),
+        this.api.turns(persona, id).subscribe({
+          next: (turns) => this.turns.update((all) => ({ ...all, [`${persona}/${id}`]: turns })),
           error: () => undefined,
         }),
       );
@@ -49,9 +53,8 @@ export class SourcePanel {
    * may quote any of them.
    */
   protected cited(source: ChatSource): Turn[] {
-    const turns = (this.turns()[source.conversation_id] ?? []).filter((turn) =>
-      source.segment_ids.includes(turn.segment_id),
-    );
+    const loaded = this.turns()[`${this.personaId()}/${source.conversation_id}`] ?? [];
+    const turns = loaded.filter((turn) => source.segment_ids.includes(turn.segment_id));
     return turns.length
       ? turns
       : [{ segment_id: source.segment_id, speaker: source.speaker, text_original: source.snippet }];

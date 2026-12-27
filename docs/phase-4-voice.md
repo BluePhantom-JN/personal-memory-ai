@@ -21,7 +21,7 @@ flowchart LR
 ## How It Works
 
 ### 1. Prepare & Measure Mother-Only Voice Dataset
-- From `data/curated/voice_dataset.jsonl`, keep **only**:
+- From `data/curated/<persona>/voice_dataset.jsonl`, keep **only**:
   - Verified `speaker == "mother"`
   - No overlapping speech from `son`
   - Clean audio (low noise, no clipping)

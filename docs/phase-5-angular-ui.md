@@ -57,6 +57,8 @@ What the screen says when something is not set up:
 | TTS is `local_fallback` | Audio plays with a note that it is a test tone |
 | `VOICE_CHAT_RESPONDER=placeholder` | Reply shows a note that voice is not connected to memories |
 
+**Persona switcher (Amma / Sister):** the header buttons come from `GET /api/v1/personas`. Each persona keeps its own messages and backend session. Switching stops audio and recording and closes the source panel; an answer still on its way arrives in the conversation that asked for it. **New conversation** clears only the open persona. See [personas.md](personas.md).
+
 Current limits:
 - `POST /chat/voice` takes no `session_id`, so a voice message cannot refer to earlier messages, and later typed messages do not see it.
 - Sources cannot play the original call; no endpoint serves original audio yet.
@@ -65,7 +67,7 @@ Current limits:
 | :--- | :--- |
 | `frontend/src/app/chat/` | Conversation screen and source panel |
 | `frontend/src/app/core/chat-api.ts` | Backend calls and response types |
-| `frontend/src/app/core/conversation.ts` | Messages, session, saving and restoring |
+| `frontend/src/app/core/conversation.ts` | Messages and session of each persona, saving and restoring |
 | `frontend/src/app/core/citations.ts` | Turns citations into source numbers |
 | `frontend/src/app/core/voice-recorder.ts` | Microphone recording |
 | `frontend/proxy.conf.json` | Forwards `/api` to FastAPI, so no CORS setup is needed |

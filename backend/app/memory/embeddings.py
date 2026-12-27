@@ -8,6 +8,7 @@ import hashlib
 import importlib.util
 import math
 import re
+import threading
 from typing import Any, Sequence
 
 from pydantic import BaseModel, Field
@@ -546,12 +547,14 @@ class BGEM3Embedder(BaseEmbedder):
         self.use_fp16 = use_fp16
         self.batch_size = batch_size
         self._model: Any = None
+        self._load_lock = threading.Lock()  # one embedder serves every persona
 
     def _load_model(self) -> Any:
-        if self._model is None:
-            from FlagEmbedding import BGEM3FlagModel  # type: ignore[import-not-found]
+        with self._load_lock:
+            if self._model is None:
+                from FlagEmbedding import BGEM3FlagModel  # type: ignore[import-not-found]
 
-            self._model = BGEM3FlagModel(self.model_name, use_fp16=self.use_fp16)
+                self._model = BGEM3FlagModel(self.model_name, use_fp16=self.use_fp16)
         return self._model
 
     @staticmethod

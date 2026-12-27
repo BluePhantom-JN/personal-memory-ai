@@ -82,7 +82,7 @@ flowchart TB
 | `LLM_TIMEOUT_SECONDS` | `60.0` | HTTP request timeout for remote LLM providers. |
 | `LLM_TEMPERATURE` | `0.2` | Sampling temperature passed to remote providers. |
 | `LLM_MAX_TOKENS` | `512` | Max completion tokens passed to remote providers. |
-| `PERSONALITY_CONFIG_PATH` | `./backend/app/intelligence/personality.yaml` | Path to version-controlled personality YAML. A relative path not found in the current folder is resolved from the repository root. |
+| `PERSONALITY_CONFIG_PATH` | `./backend/app/intelligence/personality.yaml` | Overrides the personality of `mother`. By default each persona uses its own file under `backend/app/intelligence/personas/` ([personas.md](personas.md)). A relative path not found in the current folder is resolved from the repository root. |
 | `CHAT_DEFAULT_TOP_K` | `5` | Default Phase 2 retrieval window count per chat turn. |
 | `CHAT_MAX_HISTORY_TURNS` | `6` | Maximum prior session turns included in prompt context. |
 | `CHAT_MIN_RETRIEVAL_CONFIDENCE` | `0.25` | Below this top confidence, `response_validator.py` forces honest abstention. |
