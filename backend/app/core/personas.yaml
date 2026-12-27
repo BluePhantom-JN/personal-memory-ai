@@ -1,0 +1,44 @@
+# Persona registry: one entry per person the assistant can recall conversations with.
+#
+# Every persona owns its database, vector collection, curated folder, and voice folders, and the
+# loader refuses two personas that share one. Relative paths start at the repository root.
+# Keep real names, phone numbers, and quotes out of this file; it is tracked in Git.
+
+personas:
+  mother:
+    display_name: Amma
+    subtitle: Conversational memory assistant (Tamil / English)
+    primary_speaker: mother
+    counterpart_speaker: son
+    mongodb_db_name: mother_ai
+    qdrant_collection: mother_ai_memories
+    personality_config_path: backend/app/intelligence/personas/mother.yaml
+    curated_dir: data/curated/mother
+    voice_output_dir: data/intermediate/voice_outputs/mother
+    voice_reference_dir: data/curated/mother/voice_upload
+    example_prompts:
+      - language: en
+        text: What advice did Amma give me?
+      - language: ta
+        text: அம்மா உடம்பு பத்தி என்ன சொன்னாங்க?
+      - language: ta-en
+        text: Amma வேலை பத்தி என்ன advice சொன்னாங்க?
+
+  sister:
+    display_name: Sister
+    subtitle: Conversational memory assistant (Tamil / English)
+    primary_speaker: sister
+    counterpart_speaker: brother
+    mongodb_db_name: sister_ai
+    qdrant_collection: sister_ai_memories
+    personality_config_path: backend/app/intelligence/personas/sister.yaml
+    curated_dir: data/curated/sister
+    voice_output_dir: data/intermediate/voice_outputs/sister
+    voice_reference_dir: data/curated/sister/voice_upload
+    example_prompts:
+      - language: en
+        text: What plans did my sister and I talk about?
+      - language: ta
+        text: சகோதரி வேலை பத்தி என்ன சொன்னாங்க?
+      - language: ta-en
+        text: Sister weekend plan பத்தி என்ன சொன்னாங்க?

@@ -1,4 +1,4 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { Subscription } from 'rxjs';
 
 import { ChatApi, ChatLanguage, ChatSource, describeError } from './chat-api';
@@ -30,62 +30,84 @@ export interface AssistantMessage {
 
 export type Message = UserMessage | AssistantMessage;
 
-interface Saved {
+/** One persona's conversation. Threads never share messages or a backend session. */
+interface Thread {
   sessionId: string | null;
   messages: Message[];
+  waiting: boolean;
+}
+
+interface Saved {
+  personaId: string;
+  threads: Record<string, Thread>;
 }
 
 const STORAGE_KEY = 'mother-ai-chat';
+const DEFAULT_PERSONA = 'mother';
+const EMPTY: Thread = { sessionId: null, messages: [], waiting: false };
 
 /**
- * The open conversation. It is kept in sessionStorage: it survives a reload, and the
- * browser drops it when the tab closes, so private text does not stay in the profile.
+ * The open conversation of each persona. They are kept in sessionStorage: they survive a
+ * reload, and the browser drops them when the tab closes, so private text does not stay in
+ * the profile.
  */
 @Injectable({ providedIn: 'root' })
 export class Conversation {
   private readonly api = inject(ChatApi);
 
-  readonly messages = signal<Message[]>([]);
-  readonly waiting = signal(false);
+  private readonly activeId = signal(DEFAULT_PERSONA);
+  private readonly threads = signal<Record<string, Thread>>({});
+  private readonly thread = computed(() => this.threads()[this.activeId()] ?? EMPTY);
 
-  private sessionId: string | null = null;
+  readonly personaId = this.activeId.asReadonly();
+  readonly messages = computed(() => this.thread().messages);
+  readonly waiting = computed(() => this.thread().waiting);
+
   private nextId = 1;
-  private request: Subscription | undefined;
+  private readonly requests = new Map<string, Subscription>();
 
   constructor() {
     this.restore();
   }
 
+  /** Show another persona. An answer still on its way arrives in the thread that asked. */
+  switchTo(personaId: string): void {
+    this.activeId.set(personaId);
+    this.save();
+  }
+
   sendText(text: string, language: ChatLanguage): void {
+    const persona = this.activeId();
     const message: UserMessage = { id: this.nextId++, role: 'user', text, voice: false };
-    this.messages.update((all) => [...all, message]);
-    this.ask(message, language);
+    this.add(persona, message);
+    this.ask(persona, message, language);
   }
 
   /** Ask again after a failure, keeping the message where it is. */
   retry(message: UserMessage, language: ChatLanguage): void {
-    this.update(message.id, { error: undefined });
-    this.ask(message, language);
+    const persona = this.activeId();
+    this.update(persona, message.id, { error: undefined });
+    this.ask(persona, message, language);
   }
 
-  sendVoice(audio: Blob, language: ChatLanguage): void {
+  sendVoice(audio: Blob, language: ChatLanguage, persona = this.activeId()): void {
     const id = this.nextId++;
-    this.messages.update((all) => [...all, { id, role: 'user', text: '', voice: true }]);
-    this.waiting.set(true);
-    this.request = this.api.sendVoice(audio, language).subscribe({
+    this.add(persona, { id, role: 'user', text: '', voice: true });
+    this.patch(persona, { waiting: true });
+    const request = this.api.sendVoice(persona, audio, language).subscribe({
       next: (res) => {
-        this.waiting.set(false);
+        this.patch(persona, { waiting: false });
         if (res.asr_backend === 'local_fallback') {
           // That backend returns a fixed sample sentence, not what was said.
-          this.update(id, {
+          this.update(persona, id, {
             error:
               'Speech recognition is not set up, so your words could not be read. ' +
               'Set VOICE_ASR_COLAB_URL or install faster-whisper, then restart the backend.',
           });
           return;
         }
-        this.update(id, { text: res.transcript });
-        this.addReply({
+        this.update(persona, id, { text: res.transcript });
+        this.addReply(persona, {
           parts: parseReply(res.ai_text, res.sources),
           sources: res.sources,
           language: res.detected_language,
@@ -95,61 +117,88 @@ export class Conversation {
           placeholder: res.responder_mode === 'phase3_placeholder',
         });
       },
-      error: (error) => this.fail(id, error),
+      error: (error) => this.fail(persona, id, error),
     });
+    this.requests.set(persona, request);
   }
 
-  setAudio(id: number, audioUrl: string, audioIsTestTone: boolean): void {
-    this.update(id, { audioUrl, audioIsTestTone });
+  setAudio(persona: string, id: number, audioUrl: string, audioIsTestTone: boolean): void {
+    this.update(persona, id, { audioUrl, audioIsTestTone });
   }
 
-  /** Clear the screen and start a new backend session. */
+  /** Clear the open conversation and start a new backend session. Other personas keep theirs. */
   reset(): void {
-    this.request?.unsubscribe();
-    this.waiting.set(false);
-    this.sessionId = null;
-    this.messages.set([]);
-    sessionStorage.removeItem(STORAGE_KEY);
+    const persona = this.activeId();
+    this.requests.get(persona)?.unsubscribe();
+    this.threads.update(({ [persona]: _, ...others }) => others);
+    this.save();
   }
 
-  private ask(message: UserMessage, language: ChatLanguage): void {
-    this.waiting.set(true);
-    this.request = this.api.send(message.text, language, this.sessionId).subscribe({
+  private ask(persona: string, message: UserMessage, language: ChatLanguage): void {
+    this.patch(persona, { waiting: true });
+    const sessionId = this.threads()[persona].sessionId;
+    const request = this.api.send(persona, message.text, language, sessionId).subscribe({
       next: (res) => {
-        this.waiting.set(false);
-        this.sessionId = res.session_id;
-        this.addReply({
+        this.patch(persona, { waiting: false, sessionId: res.session_id });
+        this.addReply(persona, {
           parts: parseReply(res.reply, res.sources),
           sources: res.sources,
           language: res.detected_language,
           abstained: res.abstained,
         });
       },
-      error: (error) => this.fail(message.id, error),
+      error: (error) => this.fail(persona, message.id, error),
     });
+    this.requests.set(persona, request);
   }
 
-  private fail(id: number, error: unknown): void {
-    this.waiting.set(false);
-    this.update(id, { error: describeError(error) });
+  private fail(persona: string, id: number, error: unknown): void {
+    this.patch(persona, { waiting: false });
+    this.update(persona, id, { error: describeError(error) });
   }
 
-  private addReply(reply: Omit<AssistantMessage, 'id' | 'role'>): void {
-    this.messages.update((all) => [...all, { id: this.nextId++, role: 'assistant', ...reply }]);
+  private addReply(persona: string, reply: Omit<AssistantMessage, 'id' | 'role'>): void {
+    this.add(persona, { id: this.nextId++, role: 'assistant', ...reply });
     this.save();
   }
 
-  private update(id: number, change: Partial<UserMessage> | Partial<AssistantMessage>): void {
-    this.messages.update((all) =>
-      all.map((message) => (message.id === id ? ({ ...message, ...change } as Message) : message)),
-    );
+  private add(persona: string, message: Message): void {
+    const messages = this.threads()[persona]?.messages ?? [];
+    this.patch(persona, { messages: [...messages, message] });
+  }
+
+  private update(
+    persona: string,
+    id: number,
+    change: Partial<UserMessage> | Partial<AssistantMessage>,
+  ): void {
+    const thread = this.threads()[persona];
+    if (!thread) {
+      return; // the conversation was cleared in the meantime
+    }
+    this.patch(persona, {
+      messages: thread.messages.map((message) =>
+        message.id === id ? ({ ...message, ...change } as Message) : message,
+      ),
+    });
     this.save();
+  }
+
+  private patch(persona: string, change: Partial<Thread>): void {
+    this.threads.update((all) => ({
+      ...all,
+      [persona]: { ...(all[persona] ?? EMPTY), ...change },
+    }));
   }
 
   private save(): void {
-    const saved: Saved = { sessionId: this.sessionId, messages: this.messages() };
+    const saved: Saved = { personaId: this.activeId(), threads: this.threads() };
     try {
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+      if (saved.personaId === DEFAULT_PERSONA && !Object.keys(saved.threads).length) {
+        sessionStorage.removeItem(STORAGE_KEY);
+      } else {
+        sessionStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+      }
     } catch {
       // Storage is full or disabled; the conversation still works until a reload.
     }
@@ -158,11 +207,15 @@ export class Conversation {
   private restore(): void {
     try {
       const saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? 'null') as Saved | null;
-      if (saved) {
-        this.sessionId = saved.sessionId;
-        this.messages.set(saved.messages);
-        this.nextId = Math.max(0, ...saved.messages.map((m) => m.id)) + 1;
+      if (!saved?.threads) {
+        return;
       }
+      for (const thread of Object.values(saved.threads)) {
+        thread.waiting = false; // a reload drops the request
+        this.nextId = Math.max(this.nextId, ...thread.messages.map((m) => m.id + 1));
+      }
+      this.threads.set(saved.threads);
+      this.activeId.set(saved.personaId);
     } catch {
       sessionStorage.removeItem(STORAGE_KEY);
     }

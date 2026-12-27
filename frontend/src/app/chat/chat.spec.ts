@@ -2,7 +2,9 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
+import { audioUrlWithPersona } from '../core/chat-api';
 import { Conversation } from '../core/conversation';
+import { VoiceRecorder } from '../core/voice-recorder';
 import { Chat } from './chat';
 
 const SOURCE = {
@@ -18,6 +20,18 @@ const SOURCE = {
   memory_type: 'verified',
   source_verified: true,
 };
+
+const persona = (id: string, name: string) => ({
+  persona_id: id,
+  display_name: name,
+  subtitle: `${name} subtitle`,
+  primary_speaker: id,
+  example_prompts: [{ language: 'en', text: `Example for ${name}` }],
+  is_default: id === 'mother',
+  has_reference_voice: false,
+});
+
+const PERSONAS = [persona('mother', 'Amma'), persona('sister', 'Sister')];
 
 const REPLY = {
   chat_id: 'chat_1',
@@ -54,6 +68,8 @@ describe('Chat', () => {
     page = fixture.nativeElement;
     await fixture.whenStable();
     http.expectOne('/api/v1/health').flush({ status: 'ok', services: {} });
+    http.expectOne('/api/v1/personas').flush(PERSONAS);
+    await fixture.whenStable();
   };
 
   const type = async (text: string) => {
@@ -100,7 +116,7 @@ describe('Chat', () => {
     expect(panel.textContent).toContain('2024-07-01, 1:05–1:10 in the recording');
     expect(panel.querySelector('li.selected')).toBeTruthy();
     http
-      .expectOne('/api/v1/conversations/conv_1')
+      .expectOne('/api/v1/conversations/conv_1?persona_id=mother')
       .flush({ detail: 'x' }, { status: 503, statusText: 'x' });
     await fixture.whenStable();
     expect(panel.textContent).toContain('நல்லா prepare பண்ணு'); // the snippet stays
@@ -112,7 +128,7 @@ describe('Chat', () => {
     await fixture.whenStable();
     button('View 1 source').click();
     await fixture.whenStable();
-    http.expectOne('/api/v1/conversations/conv_1').flush({
+    http.expectOne('/api/v1/conversations/conv_1?persona_id=mother').flush({
       turns: [
         { segment_id: 'seg_1', speaker: 'son', text_original: 'Question' },
         { segment_id: 'seg_2', speaker: 'mother', text_original: 'Answer' },
@@ -129,7 +145,7 @@ describe('Chat', () => {
     await fixture.whenStable();
     button('View 1 source').click();
     await fixture.whenStable();
-    http.expectOne('/api/v1/conversations/conv_1').flush({ turns: [] });
+    http.expectOne('/api/v1/conversations/conv_1?persona_id=mother').flush({ turns: [] });
     expect(page.querySelector('.check')!.textContent).toBe('Not verified');
   });
 
@@ -214,5 +230,122 @@ describe('Chat', () => {
     expect(page.textContent).not.toContain('Hello amma');
     expect(page.querySelector('.reply')).toBeNull();
     expect(page.querySelector('.error')!.textContent).toContain('Speech recognition is not set up');
+  });
+
+  const switchTo = async (name: string) => {
+    button(name).click();
+    await fixture.whenStable();
+  };
+
+  it('keeps a separate thread and session for each persona', async () => {
+    (await send('Hi Amma')).flush(REPLY);
+    await fixture.whenStable();
+
+    await switchTo('Sister');
+    expect(page.querySelector('h1')!.textContent).toBe('Sister');
+    expect(page.querySelector('.subtitle')!.textContent).toBe('Sister subtitle');
+    expect(button('Example for Sister')).toBeTruthy();
+    expect(page.textContent).not.toContain('Hi Amma');
+
+    const first = await send('Hi Sister');
+    expect(first.request.body.persona_id).toBe('sister');
+    expect(first.request.body.session_id).toBeNull();
+    first.flush({ ...REPLY, session_id: 'sess_2' });
+    await fixture.whenStable();
+
+    await switchTo('Amma');
+    expect(page.textContent).toContain('Hi Amma');
+    expect(page.textContent).not.toContain('Hi Sister');
+    const next = await send('Again');
+    expect(next.request.body.persona_id).toBe('mother');
+    expect(next.request.body.session_id).toBe('sess_1');
+    next.flush(REPLY);
+  });
+
+  it('puts a late answer in the thread that asked', async () => {
+    const pending = await send('Slow question');
+    await switchTo('Sister');
+    expect(page.querySelector('.waiting')).toBeNull();
+    pending.flush(REPLY);
+    await fixture.whenStable();
+    expect(page.querySelector('.reply')).toBeNull();
+    await switchTo('Amma');
+    expect(page.querySelectorAll('.reply').length).toBe(1);
+  });
+
+  it('stops audio and recording and closes the sources on a switch', async () => {
+    (await send('Hi')).flush(REPLY);
+    await fixture.whenStable();
+    button('Listen').click();
+    http
+      .expectOne('/api/v1/voice/synthesize')
+      .flush({ synthesized_audio_url: '/api/v1/voice/audio/a1', backend: 'colab_http' });
+    await vi.waitFor(() => expect(button('Stop')).toBeTruthy());
+    button('View 1 source').click();
+    await fixture.whenStable();
+    http.expectOne('/api/v1/conversations/conv_1?persona_id=mother').flush({ turns: [] });
+    const cancel = vi.spyOn(TestBed.inject(VoiceRecorder), 'cancel');
+    const pause = vi.mocked(HTMLMediaElement.prototype.pause);
+    pause.mockClear();
+
+    await switchTo('Sister');
+    expect(pause).toHaveBeenCalled();
+    expect(cancel).toHaveBeenCalled();
+    expect(page.querySelector('app-source-panel')).toBeNull();
+    await switchTo('Amma');
+    expect(button('Stop')).toBeUndefined();
+  });
+
+  it('drops a recording whose microphone opened after a switch', async () => {
+    const recorder = TestBed.inject(VoiceRecorder);
+    let opened = () => {};
+    vi.spyOn(recorder, 'start').mockReturnValue(new Promise((resolve) => (opened = resolve)));
+    button('Speak').click();
+    await switchTo('Sister');
+    const cancel = vi.spyOn(recorder, 'cancel');
+    opened();
+    await vi.waitFor(() => expect(cancel).toHaveBeenCalled());
+  });
+
+  it('asks for the voice and the recorded turns of the open persona', async () => {
+    await switchTo('Sister');
+    (await send('Hi')).flush({ ...REPLY, sources: [{ ...SOURCE, speaker: 'sister' }] });
+    await fixture.whenStable();
+    button('View 1 source').click();
+    await fixture.whenStable();
+    http.expectOne('/api/v1/conversations/conv_1?persona_id=sister').flush({ turns: [] });
+    expect(page.querySelector('.turn .primary')!.textContent).toBe('Sister');
+
+    button('Listen').click();
+    const speech = http.expectOne('/api/v1/voice/synthesize');
+    expect(speech.request.body.persona_id).toBe('sister');
+    speech.flush({ synthesized_audio_url: '/api/v1/voice/audio/a1', backend: 'colab_http' });
+    await vi.waitFor(() => expect(button('Stop')).toBeTruthy());
+
+    TestBed.inject(Conversation).sendVoice(new Blob(['x'], { type: 'audio/webm' }), 'auto');
+    const voice = http.expectOne('/api/v1/chat/voice');
+    expect((voice.request.body as FormData).get('persona_id')).toBe('sister');
+    voice.flush(VOICE_REPLY);
+  });
+
+  it('clears only the open persona and restores the rest after a reload', async () => {
+    (await send('Hi Amma')).flush(REPLY);
+    await switchTo('Sister');
+    (await send('Hi Sister')).flush(REPLY);
+    await fixture.whenStable();
+    button('New conversation').click();
+    TestBed.resetTestingModule();
+    await create();
+    expect(page.querySelector('h1')!.textContent).toBe('Sister');
+    expect(page.querySelector('.empty')).toBeTruthy();
+    await switchTo('Amma');
+    expect(page.textContent).toContain('Hi Amma');
+  });
+});
+
+describe('audioUrlWithPersona', () => {
+  it('sets the persona once', () => {
+    expect(audioUrlWithPersona('/a/1', 'mother')).toBe('/a/1?persona_id=mother');
+    expect(audioUrlWithPersona('/a/1?persona_id=sister', 'sister')).toBe('/a/1?persona_id=sister');
   });
 });

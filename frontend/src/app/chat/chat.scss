@@ -23,7 +23,9 @@
 .bar {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
+  gap: 8px 16px;
   padding: 10px 20px;
   background: var(--panel);
   border-bottom: 1px solid var(--line);
@@ -32,6 +34,38 @@
 h1 {
   margin: 0;
   font-size: 18px;
+}
+
+.subtitle {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.switch {
+  display: flex;
+
+  button {
+    border-color: var(--control-line);
+    border-radius: 0;
+
+    &:first-child {
+      border-radius: 6px 0 0 6px;
+    }
+
+    &:last-child {
+      border-radius: 0 6px 6px 0;
+    }
+
+    & + button {
+      margin-left: -1px;
+    }
+
+    &[aria-pressed='true'] {
+      background: var(--accent);
+      color: var(--on-accent);
+    }
+  }
 }
 
 .offline {

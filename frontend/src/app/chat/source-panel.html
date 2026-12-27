@@ -17,7 +17,7 @@
       </div>
       @for (turn of cited(source); track turn.segment_id) {
         <p class="turn">
-          <strong [class.mother]="turn.speaker === 'mother'">{{ speaker(turn) }}</strong>
+          <strong [class.primary]="turn.speaker === primarySpeaker()">{{ speaker(turn) }}</strong>
           <span>{{ turn.text_original }}</span>
         </p>
       }

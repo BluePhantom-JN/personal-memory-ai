@@ -1,11 +1,11 @@
-"""Export verified mother-only segments as voice clips, a dataset, and cloning reference clips.
+"""Export one speaker's verified segments as voice clips, a dataset, and cloning reference clips.
 
 Reads `*_verified.jsonl` files saved by the Audio Validator and writes under data/curated/:
 
 - voice_dataset.jsonl             local dataset (keeps the original source_file)
 - voice_clips/<segment>.wav       one clip per kept segment
 - voice_upload/                   the only folder to upload to Kaggle/Colab:
-    mother_ref_NN.wav + .txt      best reference clips with their exact transcripts
+    <ref-prefix>_NN.wav + .txt    best reference clips with their exact transcripts
     voice_dataset.jsonl           same rows without call filenames (they contain phone numbers)
 
 Source audio is opened read-only.
@@ -17,6 +17,7 @@ import argparse
 from collections import Counter
 import json
 from pathlib import Path
+import re
 import sys
 from typing import Any, Iterable, Sequence
 import wave
@@ -79,17 +80,21 @@ def export_voice_dataset(
     max_sec: float = 12.0,
     ref_min_sec: float = 5.0,
     max_refs: int = 10,
+    ref_prefix: str | None = None,
     overwrite: bool = False,
 ) -> dict[str, Any]:
     """Write clips, dataset, and reference pairs; return a summary with rejection counts."""
     assert_safe_output_path(out_dir, raw_dirs=(Path("./data/raw"),))
+    ref_prefix = ref_prefix or f"{speaker}_ref"
+    if not re.fullmatch(r"[\w-]+", ref_prefix):  # it becomes part of file names and glob patterns
+        raise ValueError(f"Invalid reference prefix: {ref_prefix!r}")
     clips_dir = out_dir / "voice_clips"
     upload_dir = out_dir / "voice_upload"
     dataset_path = out_dir / "voice_dataset.jsonl"
     previous = [
         *clips_dir.glob("*.wav"),
-        *upload_dir.glob("mother_ref_*.wav"),
-        *upload_dir.glob("mother_ref_*.txt"),
+        *upload_dir.glob(f"{ref_prefix}_*.wav"),
+        *upload_dir.glob(f"{ref_prefix}_*.txt"),
         *(p for p in (dataset_path, upload_dir / "voice_dataset.jsonl") if p.exists()),
     ]
     if previous and not overwrite:
@@ -163,7 +168,7 @@ def export_voice_dataset(
         key=lambda row: (abs(row["duration_sec"] - IDEAL_REFERENCE_SEC), row["segment_id"]),
     )[:max_refs]
     for idx, row in enumerate(references, start=1):
-        name = f"mother_ref_{idx:02d}"
+        name = f"{ref_prefix}_{idx:02d}"
         (upload_dir / f"{name}.wav").write_bytes((out_dir / row["clip"]).read_bytes())
         (upload_dir / f"{name}.txt").write_text(row["text_original"], encoding="utf-8")
         row["reference"] = name
@@ -193,6 +198,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--audio-dir", type=Path, action="append", help="WAV folder (repeatable).")
     parser.add_argument("--out-dir", type=Path, default=Path("data/curated"))
     parser.add_argument("--speaker", default="mother")
+    parser.add_argument("--ref-prefix", help="Reference clip name prefix. Default: <speaker>_ref.")
     parser.add_argument("--min-sec", type=float, default=2.5)
     parser.add_argument("--max-sec", type=float, default=12.0)
     parser.add_argument("--max-refs", type=int, default=10)
@@ -211,6 +217,7 @@ def main(argv: list[str] | None = None) -> None:
             min_sec=args.min_sec,
             max_sec=args.max_sec,
             max_refs=args.max_refs,
+            ref_prefix=args.ref_prefix,
             overwrite=args.overwrite,
         )
     except (OSError, ValueError) as exc:

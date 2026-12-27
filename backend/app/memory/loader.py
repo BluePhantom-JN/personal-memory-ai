@@ -11,6 +11,7 @@ from typing import Any
 from tqdm import tqdm
 
 from app.core.config import Settings, get_settings
+from app.core.personas import get_persona_registry, settings_for_persona
 from app.ingestion.dataset_validator import load_jsonl
 from app.memory.memory_manager import MemoryManager
 
@@ -198,11 +199,18 @@ def build_arg_parser(defaults: Settings) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Load curated JSONL datasets into MongoDB and Qdrant."
     )
-    parser.add_argument("--curated-dir", type=Path, default=defaults.curated_dir)
+    registry = get_persona_registry(defaults)
+    parser.add_argument(
+        "--persona",
+        default=defaults.default_persona_id,
+        choices=[persona.persona_id for persona in registry],
+        help="Sets --curated-dir, --mongodb-db, and --collection; those flags still override it.",
+    )
+    parser.add_argument("--curated-dir", type=Path)
     parser.add_argument("--mongodb-uri", type=str, default=defaults.mongodb_uri)
-    parser.add_argument("--mongodb-db", type=str, default=defaults.mongodb_db_name)
+    parser.add_argument("--mongodb-db", type=str)
     parser.add_argument("--qdrant-url", type=str, default=defaults.qdrant_url)
-    parser.add_argument("--collection", type=str, default=defaults.qdrant_collection)
+    parser.add_argument("--collection", type=str)
     parser.add_argument(
         "--embedding-backend",
         type=str,
@@ -227,13 +235,27 @@ def main(argv: list[str] | None = None) -> dict[str, int]:
     parser = build_arg_parser(defaults)
     args = parser.parse_args(argv)
 
-    runtime_settings = defaults.model_copy(
+    registry = get_persona_registry(defaults)
+    scoped = settings_for_persona(defaults, registry.get(args.persona))
+    curated_dir = args.curated_dir or scoped.curated_dir
+    database = args.mongodb_db or scoped.mongodb_db_name
+    collection = args.collection or scoped.qdrant_collection
+    for other in registry:
+        if other.persona_id != args.persona and (
+            curated_dir.resolve() == other.curated_dir.resolve()
+            or database == other.mongodb_db_name
+            or collection == other.qdrant_collection
+        ):
+            parser.error(
+                f"these flags use data of '{other.persona_id}'; pass --persona {other.persona_id} instead."
+            )
+    runtime_settings = scoped.model_copy(
         update={
-            "curated_dir": args.curated_dir,
+            "curated_dir": curated_dir,
             "mongodb_uri": args.mongodb_uri,
-            "mongodb_db_name": args.mongodb_db,
+            "mongodb_db_name": database,
             "qdrant_url": args.qdrant_url,
-            "qdrant_collection": args.collection,
+            "qdrant_collection": collection,
             "embedding_backend": args.embedding_backend,
         }
     )
@@ -244,7 +266,7 @@ def main(argv: list[str] | None = None) -> dict[str, int]:
     )
     try:
         counts = load_into_manager(
-            args.curated_dir,
+            curated_dir,
             manager,
             recreate_collection=bool(args.recreate_collection),
         )
