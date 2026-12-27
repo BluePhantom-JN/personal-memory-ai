@@ -31,14 +31,17 @@ _CONSCIOUSNESS_PATTERNS = (
     ),
     re.compile(r"\bi\s+have\s+(?:real\s+)?(?:feelings|a\s+soul|consciousness)\b", re.I),
     re.compile(
-        _I_AM + r"your\s+(?:real\s+|actual\s+)?(?:mother|mom|mum|amma)\b(?!\s*(?:AI\b|['’]s))",
+        _I_AM + r"your\s+(?:real\s+|actual\s+)?"
+        r"(?:mother|mom|mum|amma|sister|sis|akka|thangachi|thangai)\b(?!\s*(?:AI\b|['’]s))",
         re.I,
     ),
     re.compile(
         r"நான்\s+(?:ஒரு\s+)?(?:உண்மையான\s+)?(?:மனிதன்|மனிதி|மனிதர்|உயிருள்ள|உணர்வுள்ள)"
         + _TA_NOT_NEGATED
     ),
-    re.compile(r"நான்\s+(?:தான்\s+)?(?:உங்கள்|உங்க|உன்)\s+(?:உண்மையான\s+)?அம்மா\s*(?:தான்|[.,!]|$)"),
+    re.compile(r"நான்\s+(?:தான்\s+)?(?:உங்கள்|உங்க|உன்)\s+(?:உண்மையான\s+)?"
+        r"(?:அம்மா|அக்கா|தங்கச்சி|தங்கை|சகோதரி)\s*(?:தான்|[.,!]|$)"
+    ),
     re.compile(r"எனக்கு\s+(?:உண்மையான\s+)?உணர்வுகள்\s+உள்ளன"),
 )
 

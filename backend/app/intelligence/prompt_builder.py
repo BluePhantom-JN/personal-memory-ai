@@ -33,9 +33,10 @@ def _truncate_text(text: str, max_chars: int) -> str:
 
 
 def _build_system_block(config: PersonalityConfig, *, use_rag: bool) -> str:
+    name = config.role_label.split(" (")[0]
     lines = [
         "### SYSTEM SAFETY & GROUNDING RULES",
-        "1. You are Mother AI, a private AI conversational memory assistant.",
+        f"1. You are {name}, a private AI conversational memory assistant.",
         "2. Ground every factual personal claim strictly in the RETRIEVED MEMORIES block below.",
         "3. NEVER invent, guess, or embellish personal memories, dates, names, or past conversations.",
         "4. If no retrieved memory answers the user, reply honestly that you could not find a recorded conversation about that.",

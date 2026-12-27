@@ -28,7 +28,7 @@ d:\1\python\mano\
 ## Working Steps Completed
 1. Initialized Git repository on `main`.
 2. Created the 31-directory modular structure with `__init__.py` and `.gitkeep` markers.
-3. Added `.gitignore` blocking `data/raw/**`, `data/intermediate/**`, `data/curated/**`, `data/evaluation/**`, `.env`, audio files, and model weights.
+3. Added `.gitignore` blocking `data/raw/**`, `data/intermediate/**`, `data/curated/**`, `data/evaluation/**`, `data/archive/**`, `.env`, audio files, and model weights.
 4. Added `.env.example` with `DEFAULT_NUM_SPEAKERS=2`, `AUDIO_TARGET_SAMPLE_RATE=16000`, and local DB URLs.
 5. Created `docker/docker-compose.yml` running MongoDB 7 (`127.0.0.1:27017`) and Qdrant (`127.0.0.1:6333`).
 6. Created CPU-friendly `backend/requirements-core.txt` and FastAPI starter with `GET /api/v1/health`.
@@ -44,6 +44,9 @@ pip install -r backend/requirements-core.txt
 docker compose -f docker/docker-compose.yml up -d
 uvicorn app.main:app --app-dir backend --reload --host 127.0.0.1 --port 8000
 ```
+
+## Persona Settings
+`PERSONAS_CONFIG_PATH` and `DEFAULT_PERSONA_ID` in `.env` select the persona registry and the default persona. See [personas.md](personas.md).
 
 ## Exit Criteria
 - `http://127.0.0.1:8000/api/v1/health` returns `"status": "ok"` for both `mongodb` and `qdrant`.

@@ -6,6 +6,8 @@
 
 ---
 
+> **Two personas:** staging uploads with `subset_selector.py`, and the commands for `sister`, are in [personas.md](personas.md). The commands here are for `mother`. The pilot files named below are now archived under `data/archive/`.
+
 ## Architecture
 
 ```mermaid
@@ -20,7 +22,7 @@ flowchart LR
     I --> CMP
     CMP --> VAL["Local Audio Validator Subproject<br/>(tools/audio_validator)<br/>Play audio + Name speakers + Verify"]
     TXT["WhatsApp .txt<br/>(data/raw/text/whatsapp/)"] --> PARSE["text_processor.py"]
-    VAL --> CUR["data/curated/*.jsonl"]
+    VAL --> CUR["data/curated/&lt;persona&gt;/*.jsonl"]
     PARSE --> CUR
 ```
 
@@ -155,18 +157,18 @@ After verifying 50–100 turns, re-upload the verified JSONL to Colab/Kaggle and
 **Script:** [text_processor.py](../backend/app/ingestion/text_processor.py)
 ```powershell
 $env:PYTHONPATH="backend"
-python -m app.ingestion.text_processor --mother-name "Amma" --son-name "Aravind"
+python -m app.ingestion.text_processor --out-dir data/curated/mother --mother-name "<exact sender name>" --son-name "<your exact sender name>"
 ```
 Use exact sender names, and include only chats with the mother. The script warns if a chat has no messages labelled `mother`. Supports Android and iOS formats, multiline messages, system-noise filtering, script language detection (`ta` / `en` / `ta-en`), and speaker mapping.
 
 **Outputs:**
-- `data/curated/whatsapp_conversations.jsonl`
-- `data/curated/whatsapp_segments.jsonl`
+- `data/curated/<persona>/whatsapp_conversations.jsonl`
+- `data/curated/<persona>/whatsapp_segments.jsonl`
 
 #### 4b. Full-Batch Audio (Remaining 9+ Hours on Colab or Kaggle)
 1. Upload the files from `data/intermediate/normalized_audio/*.wav` to your private Google Drive folder (`MyDrive/mother_ai/normalized_audio/`) or private Kaggle Dataset.
 2. Open [02_batch_transcription.ipynb](../notebooks/02_batch_transcription.ipynb), set `ASR_MODEL` to the winning model from Step 3 (`'whisper'`, `'indic'`, or `'both'`), optionally add a `skip_files.txt` (below), and run all cells (`RESUME = True` checkpoints after every file).
-3. Download `batch_transcripts.jsonl` locally under `data/intermediate/transcripts/` and run `tools/audio_validator/app.py` to prioritize verifying key memories and clean non-overlapping `mother`-only clips.
+3. Download `batch_transcripts.jsonl` locally under `data/intermediate/transcripts/<persona>/` and run `tools/audio_validator/app.py` to prioritize verifying key memories and clean non-overlapping `mother`-only clips.
 
 **GPU use:** the notebook splits the audio across all visible GPUs and runs one worker on each.
 
@@ -185,16 +187,16 @@ flowchart LR
 
 Batch IDs start with `batch_conv_`, so they never clash with the pilot's `conv_` IDs. To avoid transcribing pilot calls again, create a skip list and add it to the private Kaggle Dataset next to the WAVs:
 ```powershell
-python -m app.ingestion.transcript_exporter --skip-list data/intermediate/pilot_outputs/skip_files.txt
+python -m app.ingestion.transcript_exporter --input "<path to the archived pilot_asr_verified.jsonl>" --skip-list data/intermediate/transcripts/mother/skip_files.txt
 ```
 It contains call filenames (phone numbers), so keep it private. Names must match the uploaded WAVs; if you rename the uploads, leave the pilot calls out of the upload instead.
 
-#### 4c. Curated Datasets (`data/curated/*.jsonl`)
+#### 4c. Curated Datasets (`data/curated/<persona>/*.jsonl`)
 **Script:** [transcript_exporter.py](../backend/app/ingestion/transcript_exporter.py) turns the Audio Validator's verified files into the Phase 2 input:
 
 ```powershell
 $env:PYTHONPATH="backend"
-python -m app.ingestion.transcript_exporter --overwrite
+python -m app.ingestion.transcript_exporter --input data/intermediate/transcripts/mother/batch_transcripts_verified.jsonl --out-dir data/curated/mother --overwrite
 ```
 
 ```mermaid

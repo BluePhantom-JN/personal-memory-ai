@@ -1,12 +1,16 @@
 """Unit tests for Phase 1 ingestion modules using temporary synthetic fixtures."""
 
+import json
 from pathlib import Path
+
+import pytest
 
 from app.ingestion.dataset_validator import (
     validate_memories,
     validate_segments,
     validate_voice_dataset,
 )
+from app.ingestion import text_processor
 from app.ingestion.inventory import build_inventory
 from app.ingestion.text_processor import detect_language, parse_whatsapp_file
 
@@ -123,3 +127,33 @@ def test_validators():
     )
     assert voice_report["errors"] == []
     assert voice_report["mother_clean_minutes"] == 2.0
+
+
+@pytest.mark.parametrize(
+    ("flags", "speakers", "warns"),
+    [
+        (["--mother-name", "Contact A", "--son-name", "Contact B"], ["mother", "son"], False),
+        (
+            ["--primary-speaker", "sister", "--primary-name", "contact a",
+             "--counterpart-speaker", "brother", "--counterpart-name", "Contact B"],
+            ["brother", "sister"],
+            False,
+        ),
+        (["--primary-speaker", "sister", "--primary-name", "Nobody"], ["Contact A", "Contact B"], True),
+    ],
+)  # fmt: skip
+def test_whatsapp_cli_labels_either_persona(tmp_path, monkeypatch, capsys, flags, speakers, warns):
+    chats = tmp_path / "chats"
+    chats.mkdir()
+    (chats / "chat.txt").write_text(
+        "12/05/24, 9:30 pm - Contact A: Hello\n12/05/24, 9:31 pm - Contact B: Hi\n", encoding="utf-8"
+    )
+    out = tmp_path / "out"
+    monkeypatch.setattr(
+        "sys.argv", ["text_processor", "--raw-text", str(chats), "--out-dir", str(out), *flags]
+    )
+    text_processor.main()
+    row = json.loads((out / "whatsapp_conversations.jsonl").read_text(encoding="utf-8"))
+    assert row["speakers"] == speakers
+    err = capsys.readouterr().err
+    assert ("no messages are labelled 'sister'" in err) == warns

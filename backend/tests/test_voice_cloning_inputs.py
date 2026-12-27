@@ -301,3 +301,76 @@ def test_notebook_worker_passes_transcript_and_reports_errors(tmp_path: Path, mo
     )
     with pytest.raises(RuntimeError, match="CUDA is not available"):
         ns["IndicF5Worker"](sys.executable, None)
+
+
+def test_exporter_names_and_replaces_clips_by_speaker(tmp_path: Path):
+    audio_dir = tmp_path / "audio"
+    audio_dir.mkdir()
+    (audio_dir / "0099999_call.wav").write_bytes(_wav(30))
+    rows = [_row(1, 0, 8, speaker="sister"), _row(2, 9, 17)]
+    out = tmp_path / "curated"
+    upload = out / "voice_upload"
+    upload.mkdir(parents=True)
+    (upload / "notes.txt").write_text("keep", encoding="utf-8")
+    for _ in range(2):
+        export_voice_dataset(rows, [audio_dir], out, speaker="sister", overwrite=True)
+    assert {p.name for p in upload.iterdir()} == {
+        "sister_ref_01.wav", "sister_ref_01.txt", "voice_dataset.jsonl", "notes.txt",
+    }  # fmt: skip
+    export_voice_dataset(
+        rows, [audio_dir], tmp_path / "b", speaker="sister", ref_prefix="akka_ref"
+    )
+    assert (tmp_path / "b/voice_upload/akka_ref_01.wav").exists()
+    with pytest.raises(ValueError, match="Invalid reference prefix"):
+        export_voice_dataset(rows, [audio_dir], tmp_path / "c", ref_prefix="../*")
+
+
+def test_tts_notebook_uses_only_the_chosen_persona(tmp_path: Path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    for persona in ("mother", "sister"):
+        upload = tmp_path / "data/curated" / persona / "voice_upload"
+        upload.mkdir(parents=True)
+        (upload / f"{persona}_ref_01.wav").write_bytes(_wav(0.5))
+        (upload / f"{persona}_ref_01.txt").write_text(REF_TEXT, encoding="utf-8")
+        row = {"speaker": persona, "verified": True, "duration_sec": 60.0}
+        (upload / "voice_dataset.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
+    cells = _code_cells()
+    config = cells[0].replace("RUNTIME = 'auto'", "RUNTIME = 'local'")
+    ns: dict = {}
+    _run(config.replace("PERSONA_ID = 'mother'", "PERSONA_ID = 'sister'"), ns)
+    _run(cells[1], ns)
+    assert [p.stem for p in ns["ref_candidates"]] == ["sister_ref_01"]
+    assert ns["DATASET_METRICS"]["sister_clean_minutes"] == 1.0
+    assert ns["BASE_OUT"].name == "sister"
+
+
+def _batch_config(tmp_path: Path, persona: str) -> dict:
+    """Run the batch notebook's persona and path cells with /kaggle mapped to a temporary folder."""
+    nb = json.loads(
+        (NOTEBOOK.parent / "02_batch_transcription.ipynb").read_text(encoding="utf-8")
+    )
+    cells = ["".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code"][:3]
+    ns: dict = {}
+    for cell in cells:
+        cell = cell.replace("PERSONA_ID = 'mother'", f"PERSONA_ID = {persona!r}")
+        cell = re.sub(r"GDRIVE_FILE_ID = '[^']*'", "GDRIVE_FILE_ID = ''", cell)
+        cell = re.sub(r"(?m)^(\s+)!pip.*$", r"\1pass", cell)
+        _run(cell.replace("/kaggle/", f"{tmp_path.as_posix()}/kaggle/"), ns)
+    return ns
+
+
+def test_batch_notebook_never_mixes_two_personas(tmp_path: Path):
+    inputs = tmp_path / "kaggle/input"
+    for persona in ("mother", "sister"):
+        folder = inputs / f"{persona}-calls" / "part_01"
+        folder.mkdir(parents=True)
+        (folder / f"{persona}.wav").write_bytes(_wav(0.5))
+        (folder / "persona.json").write_text(json.dumps({"persona": persona}), encoding="utf-8")
+    for persona in ("mother", "sister"):
+        ns = _batch_config(tmp_path, persona)
+        assert [p.name for p in ns["wav_files"]] == [f"{persona}.wav"]
+        assert ns["OUT_DIR"].name == f"transcripts_{persona}"
+
+    (inputs / "sister-calls/part_01/persona.json").write_text('{"persona": "mother"}', encoding="utf-8")
+    with pytest.raises(AssertionError, match="dataset holds"):
+        _batch_config(tmp_path, "sister")

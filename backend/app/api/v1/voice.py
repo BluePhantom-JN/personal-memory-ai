@@ -19,11 +19,13 @@ from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from app.api.deps import (
     get_asr_backend,
+    get_persona_voice_settings,
+    get_request_persona,
     get_tts_backend,
     get_voice_chat_responder,
-    get_voice_settings,
 )
 from app.core.config import Settings
+from app.core.personas import DEFAULT_PERSONA_ID, PersonaConfig
 from app.schemas.voice import (
     VoiceChatResponse,
     VoiceLanguage,
@@ -39,7 +41,12 @@ from app.voice.audio_utils import (
     read_upload_bounded,
 )
 from app.voice.chat_responder import BaseVoiceChatResponder
-from app.voice.tts import BaseTTSBackend, create_tts_backend, save_synthesized_audio
+from app.voice.tts import (
+    BaseTTSBackend,
+    LocalFallbackTTSBackend,
+    create_tts_backend,
+    save_synthesized_audio,
+)
 
 router = APIRouter(tags=["voice"])
 
@@ -49,6 +56,31 @@ _AI_GENERATED_WAV_HEADERS: dict[str, str] = {
     "X-Mother-AI-Label": "AI-generated",
     "X-Mother-AI-Memory-Type": "generated",
 }
+
+
+def _wav_headers(persona: PersonaConfig) -> dict[str, str]:
+    return {**_AI_GENERATED_WAV_HEADERS, "X-Mother-AI-Persona": persona.persona_id}
+
+
+def _audio_url(settings: Settings, persona: PersonaConfig, audio_id: str) -> str:
+    url = f"{settings.api_v1_prefix}/voice/audio/{audio_id}"
+    if persona.persona_id == settings.default_persona_id:
+        return url
+    return f"{url}?persona_id={persona.persona_id}"
+
+
+def _require_own_voice(persona: PersonaConfig, tts: BaseTTSBackend, has_reference: bool) -> None:
+    """Refuse a cloning backend without this persona's clip: it would use another person's voice."""
+    if (
+        has_reference
+        or persona.persona_id == DEFAULT_PERSONA_ID
+        or isinstance(tts, LocalFallbackTTSBackend)
+    ):
+        return
+    raise AudioValidationError(
+        f"No reference voice clip for '{persona.display_name}'. Export one with "
+        f"`python -m app.voice.dataset_exporter --speaker {persona.primary_speaker}`."
+    )
 
 
 def _raise_http_for_voice_error(exc: Exception) -> NoReturn:
@@ -170,6 +202,7 @@ async def _parse_synthesize_request(
         form_payload: dict[str, Any] = {}
         for field_name in (
             "text",
+            "persona_id",
             "language",
             "reference_audio_path",
             "reference_text",
@@ -207,7 +240,8 @@ async def _parse_synthesize_request(
 @router.post("/voice/synthesize", response_model=VoiceSynthesizeResponse)
 async def synthesize_voice(
     request: Request,
-    settings: Settings = Depends(get_voice_settings),
+    settings: Settings = Depends(get_persona_voice_settings),
+    persona: PersonaConfig = Depends(get_request_persona),
     tts_backend: BaseTTSBackend = Depends(get_tts_backend),
 ) -> Response | VoiceSynthesizeResponse:
     """Synthesize speech from text and optional reference audio clip."""
@@ -227,6 +261,7 @@ async def synthesize_voice(
             if req.backend is not None
             else tts_backend
         )
+        _require_own_voice(persona, active_tts, ref_bytes is not None or ref_path is not None)
         result = await run_in_threadpool(
             active_tts.synthesize,
             req.text,
@@ -256,12 +291,13 @@ async def synthesize_voice(
         return Response(
             content=result.audio_bytes,
             media_type="audio/wav",
-            headers=_AI_GENERATED_WAV_HEADERS,
+            headers=_wav_headers(persona),
         )
 
     return VoiceSynthesizeResponse(
+        persona_id=persona.persona_id,
         audio_id=audio_id,
-        synthesized_audio_url=f"{settings.api_v1_prefix}/voice/audio/{audio_id}",
+        synthesized_audio_url=_audio_url(settings, persona, audio_id),
         audio_base64=base64.b64encode(result.audio_bytes).decode("ascii"),
         audio_format="wav",
         sample_rate=result.sample_rate,
@@ -280,7 +316,8 @@ async def synthesize_voice(
 @router.get("/voice/audio/{audio_id}")
 async def get_synthesized_audio(
     audio_id: str,
-    settings: Settings = Depends(get_voice_settings),
+    settings: Settings = Depends(get_persona_voice_settings),
+    persona: PersonaConfig = Depends(get_request_persona),
 ) -> Response:
     """Serve a previously synthesized AI-generated WAV file by audio_id."""
     if not _AUDIO_ID_PATTERN.fullmatch(audio_id):
@@ -301,7 +338,7 @@ async def get_synthesized_audio(
     return Response(
         content=wav_bytes,
         media_type="audio/wav",
-        headers=_AI_GENERATED_WAV_HEADERS,
+        headers=_wav_headers(persona),
     )
 
 
@@ -314,7 +351,8 @@ async def chat_voice(
     reference_text: str | None = Form(None, max_length=1000),
     asr_backend_name: str | None = Form(None, alias="asr_backend"),
     tts_backend_name: str | None = Form(None, alias="tts_backend"),
-    settings: Settings = Depends(get_voice_settings),
+    settings: Settings = Depends(get_persona_voice_settings),
+    persona: PersonaConfig = Depends(get_request_persona),
     asr_backend: BaseASRBackend = Depends(get_asr_backend),
     tts_backend: BaseTTSBackend = Depends(get_tts_backend),
     responder: BaseVoiceChatResponder = Depends(get_voice_chat_responder),
@@ -367,6 +405,7 @@ async def chat_voice(
             else tts_backend
         )
 
+        _require_own_voice(persona, active_tts, ref_bytes is not None or ref_path is not None)
         transcription = await run_in_threadpool(
             active_asr.transcribe,
             audio_bytes,
@@ -409,6 +448,7 @@ async def chat_voice(
         _raise_http_for_voice_error(exc)
 
     return VoiceChatResponse(
+        persona_id=persona.persona_id,
         transcript=transcription.text,
         detected_language=transcription.language,
         asr_backend=transcription.backend,
@@ -417,7 +457,7 @@ async def chat_voice(
         sources=reply.sources,
         responder_mode=reply.responder_mode,
         audio_id=audio_id,
-        synthesized_audio_url=f"{settings.api_v1_prefix}/voice/audio/{audio_id}",
+        synthesized_audio_url=_audio_url(settings, persona, audio_id),
         audio_base64=base64.b64encode(synthesis.audio_bytes).decode("ascii"),
         audio_format="wav",
         sample_rate=synthesis.sample_rate,

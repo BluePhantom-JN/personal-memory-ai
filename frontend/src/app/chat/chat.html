@@ -1,5 +1,21 @@
 <header class="bar">
-  <h1>Mother AI</h1>
+  <div>
+    <h1>{{ persona().display_name }}</h1>
+    <p class="subtitle">{{ persona().subtitle }}</p>
+  </div>
+  @if (personas().length > 1) {
+    <div class="switch" role="group" aria-label="Whose memories">
+      @for (option of personas(); track option.persona_id) {
+        <button
+          type="button"
+          [attr.aria-pressed]="option.persona_id === persona().persona_id"
+          (click)="switchPersona(option.persona_id)"
+        >
+          {{ option.display_name }}
+        </button>
+      }
+    </div>
+  }
   <button
     type="button"
     (click)="newConversation()"
@@ -89,9 +105,11 @@
               based on.
             </p>
             <ul>
-              @for (example of examples; track example) {
+              @for (example of persona().example_prompts; track example.text) {
                 <li>
-                  <button type="button" (click)="useExample(example)">{{ example }}</button>
+                  <button type="button" (click)="useExample(example.text)">
+                    {{ example.text }}
+                  </button>
                 </li>
               }
             </ul>
@@ -149,6 +167,12 @@
   </main>
 
   @if (openSources(); as sources) {
-    <app-source-panel [sources]="sources" [selected]="open()!.source" (closed)="closeSources()" />
+    <app-source-panel
+      [sources]="sources"
+      [personaId]="persona().persona_id"
+      [primarySpeaker]="persona().primary_speaker"
+      [selected]="open()!.source"
+      (closed)="closeSources()"
+    />
   }
 </div>

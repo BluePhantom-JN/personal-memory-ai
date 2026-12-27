@@ -5,8 +5,8 @@ Local web app (`127.0.0.1:8010`) for naming speakers and checking transcripts af
 ## Step 1: Speakers
 One card per recording, with sample clips of each voice. Recordings with the most voice-cloning audio come first; recordings with no 2.5 to 12 second clean clip are kept in a separate list.
 
-- Mother/son is pre-filled from voice pitch, or from clips you already labelled. On the pilot, 33 of 34 "Clear" guesses matched the hand labels. Nothing is saved until you confirm.
-- **Confirm N clear guesses** names all clear recordings on the page at once. This skips listening, so a mother/son mix-up can hide clips from the voice queue. Fix one with **Named**, or with **Swap speakers in this recording** in step 2.
+- The two speakers (mother/son, or sister/brother) are pre-filled from voice pitch, or from clips you already labelled. On the pilot, 33 of 34 "Clear" guesses matched the hand labels. Nothing is saved until you confirm.
+- **Confirm N clear guesses** names all clear recordings on the page at once. This skips listening, so a mix-up can hide clips from the voice queue. Fix one with **Named**, or with **Swap speakers in this recording** in step 2.
 - Renaming a recording never changes clips whose speaker you set by hand.
 
 Keys: `A` / `B` play each voice (again for another sample), `1`-`9` name the voice last played, `S` swap, `Enter` confirm, `↑` / `↓` move.
@@ -16,7 +16,7 @@ The conversation in order, with the current clip open and the ASR draft filled i
 
 | Queue | Contains |
 |---|---|
-| Mother's voice clips | Mother, no overlap, 2.5 to 12 s: the clips `dataset_exporter.py` can use |
+| Voice clips | The persona (mother or sister), no overlap, 2.5 to 12 s: the clips `dataset_exporter.py` can use |
 | All speech over 1s | Any speaker, no overlap: for the memory transcripts |
 | Everything | Every clip, including "mm" and overlaps |
 
@@ -29,12 +29,21 @@ Uses only packages already in `backend/requirements-core.txt` (`fastapi`, `uvico
 
 ## How to Run (PowerShell)
 ```powershell
-# Place your Kaggle/Colab output JSONL under data/intermediate/pilot_outputs/ or transcripts/
-python tools/audio_validator/app.py
+# Place your Kaggle output JSONL under data/intermediate/transcripts/<persona>/
+python tools/audio_validator/app.py --persona mother
+python tools/audio_validator/app.py --persona sister --port 8011
 ```
 Then open **`http://127.0.0.1:8010`** in your browser.
 
+`--persona` sets the speaker names and hides the other persona's files, so Sister's clips cannot be saved as Mother's. Without it, the persona follows from `--jsonl`, else `mother`. Pitch guesses assume that the persona has the higher voice; the limits were measured on the mother's calls only, so check "Clear" guesses for Sister by ear before confirming a whole page.
+
 ### Optional CLI Flags
+| Flag | Meaning |
+|---|---|
+| `--persona` | `mother` or `sister`, from the [persona registry](../../docs/personas.md) |
+| `--speakers A B ...` | Speaker buttons; the first two are used for pitch guesses, higher voice first |
+| `--voice-speaker A` | Whose clips the voice queue shows |
+
 ```powershell
 # Point to a specific JSONL file or extra audio directory
 python tools/audio_validator/app.py `

@@ -148,7 +148,8 @@ _IDENTITY_QUESTION_PATTERNS = (
         re.IGNORECASE,
     ),
     re.compile(
-        r"\bare\s+you\s+(?:really\s+|actually\s+)?my\s+(?:real\s+)?(?:mother|mom|mum|amma)\b",
+        r"\bare\s+you\s+(?:really\s+|actually\s+)?my\s+(?:real\s+)?"
+        r"(?:mother|mom|mum|amma|sister|sis|akka|thangachi|thangai)\b",
         re.IGNORECASE,
     ),
     # Only the bare question: "Who are you going with?" is an ordinary memory query.

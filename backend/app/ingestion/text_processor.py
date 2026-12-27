@@ -56,13 +56,12 @@ def _is_system_noise(text: str) -> bool:
     return any(marker in lowered for marker in _SYSTEM_MARKERS)
 
 
-def _map_speaker(sender: str, mother_name: str | None, son_name: str | None) -> str:
+def _map_speaker(sender: str, names: dict[str, str | None]) -> str:
+    """Return the speaker label whose exact WhatsApp name matches, else the sender unchanged."""
     cleaned = sender.strip()
-    lowered = cleaned.lower()
-    if mother_name and lowered == mother_name.strip().lower():
-        return "mother"
-    if son_name and lowered == son_name.strip().lower():
-        return "son"
+    for label, name in names.items():
+        if name and cleaned.lower() == name.strip().lower():
+            return label
     return cleaned
 
 
@@ -72,8 +71,12 @@ def parse_whatsapp_file(
     mother_name: str | None = None,
     son_name: str | None = None,
     *,
+    primary_speaker: str = "mother",
+    counterpart_speaker: str = "son",
     show_progress: bool = True,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Parse one chat. `mother_name` / `son_name` are the primary / counterpart sender names."""
+    names = {primary_speaker: mother_name, counterpart_speaker: son_name}
     raw_lines = txt_path.read_text(encoding="utf-8", errors="replace").splitlines()
     messages: list[dict[str, Any]] = []
     current: dict[str, Any] | None = None
@@ -98,7 +101,7 @@ def parse_whatsapp_file(
                 "date": date_str,
                 "time": time_str,
                 "raw_sender": sender.strip(),
-                "speaker": _map_speaker(sender, mother_name, son_name),
+                "speaker": _map_speaker(sender, names),
                 "text_original": body.strip(),
             }
         elif current is not None:
@@ -168,9 +171,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Parse WhatsApp .txt exports into curated JSONL.")
     parser.add_argument("--raw-text", type=Path, default=settings.raw_text_dir / "whatsapp")
     parser.add_argument("--out-dir", type=Path, default=settings.curated_dir)
-    parser.add_argument("--mother-name", type=str, default=None, help="Exact WhatsApp sender name for mother.")
-    parser.add_argument("--son-name", type=str, default=None, help="Exact WhatsApp sender name for son.")
+    parser.add_argument("--primary-speaker", default="mother", help="Label for the remembered person.")
+    parser.add_argument(
+        "--primary-name", "--mother-name", help="Exact WhatsApp sender name of the primary speaker."
+    )
+    parser.add_argument("--counterpart-speaker", default="son", help="Label for you.")
+    parser.add_argument(
+        "--counterpart-name", "--son-name", help="Exact WhatsApp sender name of the counterpart speaker."
+    )
     args = parser.parse_args()
+    if args.primary_speaker == args.counterpart_speaker:
+        parser.error("--primary-speaker and --counterpart-speaker must differ.")
 
     conversations: list[dict[str, Any]] = []
     all_segments: list[dict[str, Any]] = []
@@ -187,8 +198,10 @@ def main() -> None:
             conv, segs = parse_whatsapp_file(
                 txt_path,
                 conversation_id=conv_id,
-                mother_name=args.mother_name,
-                son_name=args.son_name,
+                mother_name=args.primary_name,
+                son_name=args.counterpart_name,
+                primary_speaker=args.primary_speaker,
+                counterpart_speaker=args.counterpart_speaker,
                 show_progress=True,
             )
             conversations.append(conv)
@@ -198,11 +211,11 @@ def main() -> None:
     write_jsonl(args.out_dir / "whatsapp_conversations.jsonl", conversations)
     write_jsonl(args.out_dir / "whatsapp_segments.jsonl", all_segments)
     print(f"Parsed {len(conversations)} WhatsApp files ({len(all_segments)} messages).")
-    unmatched = [c["conversation_id"] for c in conversations if "mother" not in c["speakers"]]
+    unmatched = [c["conversation_id"] for c in conversations if args.primary_speaker not in c["speakers"]]
     if unmatched:
         print(
-            f"WARNING: no messages are labelled 'mother' in {unmatched}. Set --mother-name to her exact "
-            "sender name, or move chats that are not with her out of the input folder.",
+            f"WARNING: no messages are labelled '{args.primary_speaker}' in {unmatched}. Set --primary-name "
+            "to the exact sender name, or move chats with other people out of the input folder.",
             file=sys.stderr,
         )
 

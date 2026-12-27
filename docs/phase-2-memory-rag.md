@@ -55,16 +55,18 @@ Instead of blind 500-token splits:
 
 ```powershell
 $env:PYTHONPATH="backend"
-python -m app.ingestion.transcript_exporter --overwrite
-python -m app.memory.loader --curated-dir data/curated
+python -m app.ingestion.transcript_exporter --input data/intermediate/transcripts/mother/batch_transcripts_verified.jsonl --out-dir data/curated/mother --overwrite
+python -m app.memory.loader --persona mother
 ```
+
+Each persona has its own database and collection; see [personas.md](personas.md), also for what to delete before loading a new batch over an old one.
 
 The first command writes `speaker_segments.jsonl` and `conversations.jsonl` from verified turns ([details](phase-1-dataset-audio.md)). The loader stops with an error if one `conversation_id` belongs to two source files, instead of silently dropping turns.
 
 ## Plan & Deliverables
 1. `backend/app/database/mongodb.py` and `backend/app/database/qdrant.py`
 2. `backend/app/memory/chunking.py`, `embeddings.py`, `retrieval.py`, `memory_manager.py`
-3. Data loader script to ingest `data/curated/*.jsonl` into MongoDB + Qdrant
+3. Data loader script to ingest `data/curated/<persona>/*.jsonl` into MongoDB + Qdrant
 4. Endpoints: `GET /api/v1/conversations`, `GET /api/v1/memories/search`
 5. Build initial **50–100 evaluation questions** (`data/evaluation/retrieval_test.jsonl`) covering Tamil, English, mixed, and unanswerable queries.
 

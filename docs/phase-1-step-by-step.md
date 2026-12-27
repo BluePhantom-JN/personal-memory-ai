@@ -6,6 +6,8 @@ See [phase-1-dataset-audio.md](phase-1-dataset-audio.md) for the high-level arch
 
 ---
 
+> **Two personas:** staging uploads with `subset_selector.py`, and the commands for `sister`, are in [personas.md](personas.md). The commands here are for `mother`. The pilot files named below are now archived under `data/archive/`.
+
 ## Step 0 — Stage Raw Data (Read-Only)
 
 Copy your original files without modifying them:
@@ -145,7 +147,7 @@ Fill `"speaker"` with `"mother"` or `"son"` on each verified row.
 
 ```powershell
 $env:PYTHONPATH="backend"
-python -m app.ingestion.text_processor --mother-name "Amma" --son-name "Aravind"
+python -m app.ingestion.text_processor --out-dir data/curated/mother --mother-name "<exact sender name>" --son-name "<your exact sender name>"
 ```
 Replace `"Amma"` and `"Aravind"` with the **exact sender names** used in your WhatsApp `.txt` export. The script warns if a chat has no messages labelled `mother`.
 
@@ -157,18 +159,18 @@ What it handles automatically:
 - Mapping senders to `mother` / `son`, preserving `text_original`, and setting `verified: true`.
 
 **Outputs:**
-- `data/curated/whatsapp_conversations.jsonl`
-- `data/curated/whatsapp_segments.jsonl`
+- `data/curated/<persona>/whatsapp_conversations.jsonl`
+- `data/curated/<persona>/whatsapp_segments.jsonl`
 
 ### 4b. Process Remaining Full-Batch Audio (Google Colab GPU)
 1. Upload the remaining files from `data/intermediate/normalized_audio/*.wav` (already normalized in Step 1) to a private Google Drive folder.
 2. Run 2-speaker diarization (`num_speakers=2`) + the **winning ASR model** selected in Step 3c across the remaining 9+ hours.
    Use [02_batch_transcription.ipynb](../notebooks/02_batch_transcription.ipynb) on Kaggle. Batch IDs start with `batch_conv_`, so they never clash with the pilot's `conv_` IDs. To avoid transcribing pilot calls again, create a skip list and add it to the private Kaggle Dataset next to the WAVs:
    ```powershell
-   python -m app.ingestion.transcript_exporter --skip-list data/intermediate/pilot_outputs/skip_files.txt
+   python -m app.ingestion.transcript_exporter --input "<path to the archived pilot_asr_verified.jsonl>" --skip-list data/intermediate/transcripts/mother/skip_files.txt
    ```
    It contains call filenames (phone numbers), so keep it private. Names must match the uploaded WAVs; if you rename the uploads, leave the pilot calls out of the upload instead.
-3. Download the resulting JSONL outputs locally under `data/intermediate/transcripts/`.
+3. Download the resulting JSONL outputs locally under `data/intermediate/transcripts/<persona>/`.
 
 ### 4c. Prioritized Manual Verification & Curated Datasets
 Rather than exhaustively editing all 10+ hours at once, prioritize:
@@ -179,7 +181,7 @@ Rather than exhaustively editing all 10+ hours at once, prioritize:
 
 ```powershell
 $env:PYTHONPATH="backend"
-python -m app.ingestion.transcript_exporter --overwrite
+python -m app.ingestion.transcript_exporter --input data/intermediate/transcripts/mother/batch_transcripts_verified.jsonl --out-dir data/curated/mother --overwrite
 ```
 
 ```mermaid

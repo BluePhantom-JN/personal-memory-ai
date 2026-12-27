@@ -10,7 +10,13 @@ import {
 } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
-import { ChatApi, ChatLanguage, describeError } from '../core/chat-api';
+import {
+  ChatApi,
+  ChatLanguage,
+  Persona,
+  audioUrlWithPersona,
+  describeError,
+} from '../core/chat-api';
 import { spokenText } from '../core/citations';
 import { AssistantMessage, Conversation, Message, UserMessage } from '../core/conversation';
 import { VoiceRecorder } from '../core/voice-recorder';
@@ -48,11 +54,22 @@ export class Chat {
     return message?.role === 'assistant' ? message.sources : null;
   });
 
-  protected readonly examples = [
-    'What advice did Amma give me?',
-    'அம்மா உடம்பு பத்தி என்ன சொன்னாங்க?',
-    'Amma வேலை பத்தி என்ன advice சொன்னாங்க?',
-  ];
+  /** Empty until the backend answers. */
+  protected readonly personas = signal<Persona[]>([]);
+  protected readonly persona = computed<Persona>(() => {
+    const id = this.conversation.personaId();
+    return (
+      this.personas().find((p) => p.persona_id === id) ?? {
+        persona_id: id,
+        display_name: 'Mother AI',
+        subtitle: '',
+        primary_speaker: id,
+        example_prompts: [],
+        is_default: false,
+        has_reference_voice: false,
+      }
+    );
+  });
 
   private readonly input = viewChild.required<ElementRef<HTMLTextAreaElement>>('input');
   private readonly log = viewChild.required<ElementRef<HTMLElement>>('log');
@@ -62,6 +79,7 @@ export class Chat {
   constructor() {
     this.audio.onended = () => this.playing.set(null);
     this.checkHealth();
+    this.loadPersonas();
 
     // Keep the newest message in view.
     effect(() => {
@@ -107,23 +125,35 @@ export class Chat {
   protected retry(message: UserMessage): void {
     this.conversation.retry(message, this.language());
     this.checkHealth();
+    if (!this.personas().length) {
+      this.loadPersonas();
+    }
   }
 
   protected newConversation(): void {
-    this.stopAudio();
-    this.recorder.cancel();
-    this.open.set(null);
-    this.notice.set('');
+    this.interrupt();
     this.conversation.reset();
     this.input().nativeElement.focus();
+  }
+
+  protected switchPersona(id: string): void {
+    if (id === this.conversation.personaId()) {
+      return;
+    }
+    this.interrupt();
+    this.conversation.switchTo(id);
   }
 
   protected async startRecording(): Promise<void> {
     this.stopAudio();
     this.notice.set('');
     this.startingMic.set(true);
+    const persona = this.conversation.personaId();
     try {
       await this.recorder.start();
+      if (persona !== this.conversation.personaId()) {
+        this.recorder.cancel(); // switched while the browser asked for permission
+      }
     } catch (error) {
       this.notice.set(describeError(error));
     } finally {
@@ -132,8 +162,9 @@ export class Chat {
   }
 
   protected async sendRecording(): Promise<void> {
+    const persona = this.conversation.personaId();
     const clip = await this.recorder.stop();
-    this.conversation.sendVoice(clip, this.language());
+    this.conversation.sendVoice(clip, this.language(), persona);
   }
 
   protected async togglePlay(message: AssistantMessage): Promise<void> {
@@ -143,6 +174,7 @@ export class Chat {
     }
     this.stopAudio();
     this.notice.set('');
+    const persona = this.conversation.personaId();
     try {
       let url = message.audioUrl;
       if (!url) {
@@ -151,19 +183,22 @@ export class Chat {
           throw new Error('This reply is too long to read aloud.');
         }
         this.preparing.set(message.id);
-        const speech = await firstValueFrom(this.api.synthesize(text, message.language));
+        const speech = await firstValueFrom(this.api.synthesize(persona, text, message.language));
         url = speech.synthesized_audio_url;
-        this.conversation.setAudio(message.id, url, speech.backend === 'local_fallback');
+        this.conversation.setAudio(persona, message.id, url, speech.backend === 'local_fallback');
         if (this.preparing() !== message.id) {
           return; // stopped or replaced while the audio was being made
         }
       }
-      this.audio.src = url;
+      this.audio.src = audioUrlWithPersona(url, persona);
       this.playing.set(message.id);
       await this.audio.play();
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') {
         return; // stopped before it started
+      }
+      if (persona !== this.conversation.personaId()) {
+        return;
       }
       this.playing.set(null);
       this.notice.set(
@@ -196,6 +231,27 @@ export class Chat {
     this.audio.pause();
     this.playing.set(null);
     this.preparing.set(null);
+  }
+
+  /** Stop everything that belongs to the conversation on screen. */
+  private interrupt(): void {
+    this.stopAudio();
+    this.recorder.cancel();
+    this.open.set(null);
+    this.notice.set('');
+  }
+
+  private loadPersonas(): void {
+    this.api.personas().subscribe({
+      next: (personas) => {
+        this.personas.set(personas);
+        // The persona of a restored tab may have been removed from the registry.
+        if (!personas.some((p) => p.persona_id === this.conversation.personaId())) {
+          this.switchPersona((personas.find((p) => p.is_default) ?? personas[0]).persona_id);
+        }
+      },
+      error: () => undefined, // the health check already says that the backend is down
+    });
   }
 
   private checkHealth(): void {
