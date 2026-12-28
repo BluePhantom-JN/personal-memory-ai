@@ -242,7 +242,7 @@ describe('Chat', () => {
     await fixture.whenStable();
 
     await switchTo('Sister');
-    expect(page.querySelector('h1')!.textContent).toBe('Sister');
+    expect(page.querySelector('[aria-pressed=true]')!.textContent!.trim()).toBe('Sister');
     expect(page.querySelector('.subtitle')!.textContent).toBe('Sister subtitle');
     expect(button('Example for Sister')).toBeTruthy();
     expect(page.textContent).not.toContain('Hi Amma');
@@ -336,7 +336,7 @@ describe('Chat', () => {
     button('New conversation').click();
     TestBed.resetTestingModule();
     await create();
-    expect(page.querySelector('h1')!.textContent).toBe('Sister');
+    expect(page.querySelector('[aria-pressed=true]')!.textContent!.trim()).toBe('Sister');
     expect(page.querySelector('.empty')).toBeTruthy();
     await switchTo('Amma');
     expect(page.textContent).toContain('Hi Amma');

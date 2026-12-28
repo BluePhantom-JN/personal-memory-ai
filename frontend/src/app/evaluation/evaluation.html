@@ -1,0 +1,81 @@
+<main>
+  <div class="top">
+    <h2>Evaluation</h2>
+    <button type="button" (click)="load()" [disabled]="loading()">
+      {{ loading() ? 'Loading…' : 'Reload' }}
+    </button>
+  </div>
+
+  @if (error()) {
+    <p class="error" role="alert">{{ error() }}</p>
+  }
+
+  @for (section of sections(); track section.id) {
+    <section [attr.aria-labelledby]="section.id">
+      <div class="heading">
+        <h3 [id]="section.id">{{ section.title }}</h3>
+        @if (section.reports.length > 1) {
+          <label>
+            Report
+            <select #pick (change)="choose(section.id, pick.value)">
+              @for (report of section.reports; track report.name) {
+                <option [value]="report.name" [selected]="report.name === section.report?.name">
+                  {{ report.name }}
+                </option>
+              }
+            </select>
+          </label>
+        }
+      </div>
+
+      @if (section.report && section.table; as table) {
+        <p class="facts">
+          {{ section.reports.length > 1 ? 'Saved' : section.report!.name + ', saved' }}
+          {{ section.report!.saved_at | date: 'd MMM y, HH:mm' }}
+        </p>
+        <p class="facts">{{ table.facts.join(' · ') }}</p>
+        @for (note of table.notes; track note) {
+          <p class="note">{{ note }}</p>
+        }
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Measure</th>
+                @for (column of table.columns; track column) {
+                  <th scope="col">{{ column }}</th>
+                }
+              </tr>
+            </thead>
+            <tbody>
+              @for (row of table.rows; track row.label) {
+                <tr>
+                  <th scope="row">
+                    {{ row.label }}
+                    <span class="hint">{{ row.hint }}</span>
+                  </th>
+                  @for (cell of row.cells; track $index) {
+                    <td>
+                      {{ cell.text }}
+                      @if (cell.share !== null) {
+                        <span class="track" aria-hidden="true">
+                          <span class="fill" [style.width.%]="cell.share * 100"></span>
+                        </span>
+                      }
+                    </td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <p class="facts">No report yet. Run the evaluation command, then press Reload.</p>
+      }
+    </section>
+  }
+
+  @if (results()?.unreadable?.length) {
+    <p class="note">Could not read: {{ results()!.unreadable.join(', ') }}</p>
+  }
+</main>

@@ -12,7 +12,7 @@
 | Conversation | Built |
 | Memory Archive | Planned |
 | Recording Library | Planned |
-| Evaluation Dashboard | Planned |
+| Evaluation Dashboard | Built |
 
 ## Architecture
 
@@ -28,6 +28,8 @@ flowchart TB
 ```
 
 ## Screens & Key Features
+
+Every screen has the same header: the name **project-tree** and links to the built screens (`frontend/src/app/app.ts`).
 
 ### 1. Conversation (built)
 
@@ -81,9 +83,38 @@ Current limits:
 - Audio playback synced to speaker-turn timestamps.
 - Inline editor to fix transcripts and confirm speaker mapping (`mother` / `son`) with `verified: true` flag saved back to MongoDB.
 
-### 4. Evaluation Dashboard
-- Connects to `GET /api/v1/evaluation/results`.
-- Displays side-by-side metrics across ASR models, RAG configs, LLM experiments (1 vs 2 vs 3), and TTS candidates.
+### 4. Evaluation Dashboard (built)
+
+```mermaid
+flowchart LR
+    C["Evaluation commands<br/>(Phases 2, 3, 4)"] -->|"--report-out"| F["data/evaluation/*report*.json"]
+    F --> A["GET /api/v1/evaluation/results"]
+    A --> S["/evaluation: Memory search,<br/>Chat answers, Voice"]
+```
+
+- Read-only: it shows saved reports and does not run an evaluation. After running one, press **Reload**.
+- Each section opens on its newest report; choose an older one from the **Report** list.
+- **Memory search** compares hybrid, dense and keyword search. **Chat answers** compares every experiment in the report, so Experiment 3 needs only a display name in `score-tables.ts`. **Voice** compares languages.
+- "Not measured" means that the test set had no question of that kind. A real zero is shown as 0%.
+- Notes warn about test tones, made-up reference clips, answers from `local_fallback`, and reports that do not say whose memories were tested.
+- Not covered: speech recognition scores (WER/CER), because no command saves such a report yet.
+
+`GET /api/v1/evaluation/results` returns `{ retrieval, chat, voice, unreadable }`, newest first, read from `EVALUATION_DIR`:
+- A file is found when its name contains `report` and ends in `.json`. Start the name with `mother_` or `sister_` to state the persona (`persona_id`; otherwise `null`).
+- Only scores are returned, never question or answer text.
+- Files that cannot be read are named in `unreadable`; the others are still returned.
+
+| File | Purpose |
+| :--- | :--- |
+| `backend/app/api/v1/evaluation.py`, `backend/app/schemas/evaluation.py` | Endpoint and its response |
+| `frontend/src/app/evaluation/` | Screen, and `score-tables.ts` for labels and rows |
+| `frontend/src/app/core/evaluation-api.ts` | Backend call and response types |
+
+Backend tests:
+```powershell
+$env:PYTHONPATH="backend"
+.\.venv\Scripts\python.exe -m pytest backend/tests/test_evaluation_api.py -v
+```
 
 ## Setup (Local Machine)
 ```powershell
