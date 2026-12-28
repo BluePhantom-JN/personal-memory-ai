@@ -82,6 +82,7 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = 60.0
     llm_temperature: float = 0.2
     llm_max_tokens: int = 512
+    llm_max_retries: int = 2  # extra attempts after HTTP 429/502/503/504
     personality_config_path: Path = Path("./backend/app/intelligence/personality.yaml")
     chat_default_top_k: int = 5
     chat_max_history_turns: int = 6
