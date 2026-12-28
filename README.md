@@ -167,13 +167,13 @@ docker compose -f docker/docker-compose.yml up -d
 Reads any present files under the persona's `data/curated/<persona>/` (`conversations.jsonl`, `whatsapp_conversations.jsonl`, `speaker_segments.jsonl`, `whatsapp_segments.jsonl`, `memories.jsonl`, `personality_observations.jsonl`), skips missing optional files cleanly, creates 3–8 turn overlapping chunks, excludes `generated` records from factual Qdrant indexing, and prints JSON counts only:
 ```powershell
 $env:PYTHONPATH="backend"
-.\.venv\Scripts\python.exe -m app.memory.loader --persona mother
+.\.venv\Scripts\python.exe -m app.memory.loader --persona mother --embedding-backend bge_m3 --recreate-collection
 ```
 Optional flags:
 - `--persona sister`: load the other persona into its own database and collection
 - `--in-memory`: run with in-memory stores for dry-run validation
-- `--embedding-backend bge_m3|local_fallback|auto`: select `BAAI/bge-m3` or CPU fallback
-- `--recreate-collection`: drop and rebuild the Qdrant hybrid collection
+- `--embedding-backend bge_m3|local_fallback|auto`: select `BAAI/bge-m3` or CPU fallback (**always use the same backend for loading and querying/evaluating**; mixing `bge_m3` and `local_fallback` produces incompatible dense/sparse vectors and `0.0` scores)
+- `--recreate-collection`: drop and rebuild the Qdrant hybrid collection (required when switching embedding backends)
 
 ### 3. Start FastAPI & Query Phase 2 Endpoints
 Start the backend bound to `127.0.0.1:8000`:
@@ -207,9 +207,19 @@ To evaluate against your own local curated dataset in-memory or against live ser
 $env:PYTHONPATH="backend"
 .\.venv\Scripts\python.exe -m app.memory.evaluate --dataset data/evaluation/retrieval_test.jsonl --curated-dir data/curated/mother --in-memory --report-out data/evaluation/curated_eval_report.json
 ```
+To rebuild and evaluate against your live local services with `bge_m3` (using the same backend for both indexing and evaluation):
+```powershell
+docker compose -f docker/docker-compose.yml up -d
+$env:PYTHONPATH="backend"
+.\.venv\Scripts\python.exe -m app.memory.loader --persona mother --embedding-backend bge_m3 --recreate-collection
+.\.venv\Scripts\python.exe -m app.memory.evaluate --dataset data/evaluation/mother_retrieval_test.jsonl --embedding-backend bge_m3 --report-out data/evaluation/mother_retrieval_report.json
+```
+*(If `bge_m3` returns `0.0` unanswerable abstention with the defaults, tune `RETRIEVAL_MIN_DENSE_SCORE` and `RETRIEVAL_MIN_SPARSE_SCORE` in `.env` for your dataset.)*
+
 **Expected outputs (gitignored):**
 - `data/evaluation/retrieval_test.jsonl` (60 questions)
 - `data/evaluation/retrieval_baseline_report.json` (confirming `hybrid` achieves higher `Recall@5` and `MRR` than both `dense` and `keyword`)
+- `data/evaluation/mother_retrieval_report.json` (live `bge_m3` evaluation against `mother_retrieval_test.jsonl`)
 
 ### 5. Run Phase 2 Tests
 ```powershell
@@ -354,6 +364,7 @@ $env:PYTHONPATH="backend"
 Open [notebooks/03_tts_voice_evaluation.ipynb](notebooks/03_tts_voice_evaluation.ipynb) in Google Colab or Kaggle (`RUNTIME = 'auto'`):
 - By default (`USE_SYNTHETIC_FIXTURES = True`), the notebook auto-generates a synthetic 16 kHz mono PCM WAV reference clip and `voice_dataset.jsonl` and runs all 36 benchmark sentences as a dry run with test tones (**XTTS-v2** and **Indic-Speak** are excluded).
 - When ready for live GPU cloning, run `python -m app.voice.dataset_exporter` for the persona ([commands](docs/personas.md)) and upload `data/curated/<persona>/voice_upload/` (reference WAVs with matching `.txt` transcripts) to private Drive (`MyDrive/mother_ai/`) or a private Kaggle Dataset ([full guide](docs/phase-4-voice-synthesis.md)), set `LOAD_GPU_TTS_WEIGHTS = True`, and optionally set `ENABLE_GPU_HTTP_SERVER = True` to expose `/synthesize` via `cloudflared` or `ngrok` for `VOICE_TTS_COLAB_URL`.
+- **Optional local IndicF5 backup (CPU or local CUDA):** [tools/indicf5_local/README.md](tools/indicf5_local/README.md) provides a standalone loopback-only (`127.0.0.1:8020`) server matching the same `/synthesize` contract, intended for a separate isolated Python 3.10 venv (`transformers==4.49.0`, `numpy==1.26.4`). Expect slow CPU generation (~15–30+ s per short sentence on laptop CPU).
 
 ### 5. Run Phase 4 & Full Test Suite
 ```powershell
