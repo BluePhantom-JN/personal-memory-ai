@@ -530,6 +530,11 @@ class BaseEmbedder(ABC):
         """Encode a single search query into dense and sparse embeddings."""
 
 
+# FlagEmbedding runs the first batch of every encode() call twice, to test that it fits in memory.
+# Passing many batches per call keeps that cost small; the model still runs `batch_size` at a time.
+_BATCHES_PER_ENCODE_CALL = 16
+
+
 class BGEM3Embedder(BaseEmbedder):
     """Lazy-loaded FlagEmbedding BAAI/bge-m3 embedder."""
 
@@ -589,7 +594,7 @@ class BGEM3Embedder(BaseEmbedder):
         if not texts:
             return []
         model = self._load_model()
-        step = max(1, self.batch_size)
+        step = max(1, self.batch_size) * _BATCHES_PER_ENCODE_CALL
         outputs: list[EmbeddingOutput] = []
 
         with tqdm(
