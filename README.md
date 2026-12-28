@@ -16,7 +16,7 @@ Private, local-first, multilingual (Tamil / English / Tamil-English mixed) perso
 | **Phase 2** | MongoDB + Qdrant Hybrid RAG memory engine (`BGE-M3`) | [phase-2-memory-rag.md](docs/phase-2-memory-rag.md) | Complete |
 | **Phase 3** | LLM, `personality.yaml`, prompt builder, response validator | [phase-3-llm-personality.md](docs/phase-3-llm-personality.md) | Complete |
 | **Phase 4** | Voice ASR/TTS (`IndicF5` / `Indic-Speak`) & `/chat/voice` | [phase-4-voice.md](docs/phase-4-voice.md) | Complete |
-| **Phase 5** | Angular UI (Conversation, Memory Archive, Recording Library, Eval) | [phase-5-angular-ui.md](docs/phase-5-angular-ui.md) | In progress (Conversation screen done) |
+| **Phase 5** | Angular UI (Conversation, Memory Archive, Recording Library, Eval) | [phase-5-angular-ui.md](docs/phase-5-angular-ui.md) | In progress (Conversation and Evaluation screens done) |
 | **Personas** | Separate memories, personality, and voice for Mom and Sister | [personas.md](docs/personas.md) | Code complete; Sister calls not yet transcribed |
 | **Phase 6** | Controlled Experiments 1–3 & optional Colab QLoRA fine-tuning | [phase-6-finetuning-eval.md](docs/phase-6-finetuning-eval.md) | Planned |
 
@@ -378,7 +378,7 @@ $env:PYTHONPATH="backend"
 
 Full behaviour and limits: [docs/phase-5-angular-ui.md](docs/phase-5-angular-ui.md)
 
-The **Conversation** screen is built. Memory Archive, Recording Library and Evaluation are planned.
+The **Conversation** and **Evaluation** screens are built. Memory Archive and Recording Library are planned.
 
 **Required:** Node.js `20.19+`, `22.12+` or `24+`, and the Phase 3 backend running on `127.0.0.1:8000` with MongoDB and Qdrant.
 
@@ -388,7 +388,7 @@ npm install
 npm start
 ```
 
-**Verification check:** open `http://127.0.0.1:4200`, ask a question, and expect a reply labelled **AI-generated** with a **View sources** button, or "No matching memory found".
+**Verification check:** open `http://127.0.0.1:4200`, ask a question, and expect a reply labelled **AI-generated** with a **View sources** button, or "No matching memory found". Then open **Evaluation** (`/evaluation`) to see the scores of the reports saved in `data/evaluation/`.
 
 Voice input needs a speech recognition backend (`VOICE_ASR_COLAB_URL`, or `faster-whisper` installed) and `VOICE_CHAT_RESPONDER=phase3`. Without them the screen says what is missing.
 

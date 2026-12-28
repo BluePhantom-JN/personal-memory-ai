@@ -1,8 +1,5 @@
 <header class="bar">
-  <div>
-    <h1>{{ persona().display_name }}</h1>
-    <p class="subtitle">{{ persona().subtitle }}</p>
-  </div>
+  <p class="subtitle">{{ persona().subtitle }}</p>
   @if (personas().length > 1) {
     <div class="switch" role="group" aria-label="Whose memories">
       @for (option of personas(); track option.persona_id) {

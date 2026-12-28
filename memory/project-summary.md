@@ -18,7 +18,7 @@ Source of truth: [README.md](../README.md) and [docs/README.md](../docs/README.m
 - **Phase 2** (MongoDB + Qdrant Hybrid RAG, `BAAI/bge-m3`): Complete
 - **Phase 3** (LLM, `personality.yaml`, prompt builder, response validator): Complete
 - **Phase 4** (Voice ASR/TTS, `/voice/synthesize`, `/chat/voice`): Complete
-- **Phase 5** (Angular 21 UI): In progress — Conversation screen built; Memory Archive, Recording Library, Evaluation planned
+- **Phase 5** (Angular 21 UI): In progress — Conversation and Evaluation screens built; Memory Archive, Recording Library planned
 - **Phase 6** (Experiments 1–3, optional QLoRA fine-tuning): Planned
 
 ## Interfaces & Contracts

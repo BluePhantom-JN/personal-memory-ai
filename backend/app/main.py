@@ -3,7 +3,7 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from app.api.v1 import chat, conversations, health, memories, personas, voice
+from app.api.v1 import chat, conversations, evaluation, health, memories, personas, voice
 from app.core.config import get_settings
 from app.core.logging import setup_logging
 from app.core.personas import UnknownPersonaError, get_persona_registry
@@ -73,6 +73,7 @@ app.include_router(conversations.router, prefix=settings.api_v1_prefix)
 app.include_router(memories.router, prefix=settings.api_v1_prefix)
 app.include_router(chat.router, prefix=settings.api_v1_prefix)
 app.include_router(voice.router, prefix=settings.api_v1_prefix)
+app.include_router(evaluation.router, prefix=settings.api_v1_prefix)
 
 
 @app.get("/")
