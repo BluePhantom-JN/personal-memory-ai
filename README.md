@@ -224,7 +224,7 @@ $env:PYTHONPATH="backend"
 Full architecture, API contracts, and env vars: [docs/phase-3-llm-personality.md](docs/phase-3-llm-personality.md)
 
 ### 1. Configure LLM Provider (Optional)
-Default `LLM_PROVIDER=auto` uses `OpenAICompatibleLLMClient` when `LLM_BASE_URL` is set, or the deterministic CPU-only `local_fallback` (`extractive-grounded-v1`) otherwise. Explicit remote providers (`openai_compatible`, `ollama`, `colab_http`) never silently fall back and return HTTP `503` if unconfigured or unreachable:
+Default `LLM_PROVIDER=auto` uses `OpenAICompatibleLLMClient` when `LLM_BASE_URL` is set, or the deterministic CPU-only `local_fallback` (`extractive-grounded-v1`) otherwise. Explicit remote providers (`openai_compatible`, `ollama`, `colab_http`) never silently fall back and return HTTP `503` if unconfigured or unreachable. Temporary `429`/`502`/`503`/`504` errors are retried first (`LLM_MAX_RETRIES`, default `2`):
 ```powershell
 # Example: route to local Ollama or Colab/hosted OpenAI-compatible endpoint (Qwen / Llama / Gemma)
 $env:LLM_PROVIDER="openai_compatible"

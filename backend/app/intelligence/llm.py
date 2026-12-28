@@ -26,6 +26,8 @@ _SUPPORTED_PROVIDERS = {
     "local_fallback",
 }
 _DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434/v1"
+_RETRYABLE_STATUS_CODES = {429, 502, 503, 504}
+_MAX_RETRY_WAIT_SECONDS = 10.0
 _LOCAL_FALLBACK_MODEL = "extractive-grounded-v1"
 _MEMORY_LINE_RE = re.compile(
     r"^\[(?P<conv>[^|\]]+)\s*\|\s*(?P<seg>[^|\]]+)\s*\|(?P<meta>[^\]]*)\]\s*(?P<text>.+)$"
@@ -91,6 +93,15 @@ def _normalize_chat_completions_url(base_url: str) -> str:
     return f"{cleaned}/chat/completions"
 
 
+def _retry_wait_seconds(resp: httpx.Response, attempt: int) -> float | None:
+    """Seconds to wait before retrying, or None when the server asks for too long a wait."""
+    try:
+        wait = float(resp.headers.get("retry-after", ""))
+    except ValueError:
+        wait = float(2**attempt)
+    return max(0.0, wait) if wait <= _MAX_RETRY_WAIT_SECONDS else None
+
+
 def _strip_reasoning(text: str) -> str:
     """Drop `<think>` reasoning that Qwen-style models put before the answer."""
     if "</think>" in text:
@@ -124,6 +135,7 @@ class OpenAICompatibleLLMClient(BaseLLMClient):
         timeout_seconds: float = 60.0,
         default_temperature: float = 0.2,
         default_max_tokens: int = 512,
+        max_retries: int = 2,
         http_client: httpx.Client | None = None,
     ) -> None:
         self.provider_name = provider_name
@@ -133,7 +145,18 @@ class OpenAICompatibleLLMClient(BaseLLMClient):
         self.timeout_seconds = timeout_seconds
         self.default_temperature = default_temperature
         self.default_max_tokens = default_max_tokens
+        self.max_retries = max(0, int(max_retries))
         self._http_client = http_client
+
+    def _post(
+        self, endpoint: str, payload: dict[str, Any], headers: dict[str, str]
+    ) -> httpx.Response:
+        if self._http_client is not None:
+            return self._http_client.post(
+                endpoint, json=payload, headers=headers, timeout=self.timeout_seconds
+            )
+        with httpx.Client(timeout=self.timeout_seconds) as client:
+            return client.post(endpoint, json=payload, headers=headers)
 
     def generate(
         self,
@@ -172,16 +195,15 @@ class OpenAICompatibleLLMClient(BaseLLMClient):
 
         t0 = time.perf_counter()
         try:
-            if self._http_client is not None:
-                resp = self._http_client.post(
-                    endpoint,
-                    json=payload,
-                    headers=headers,
-                    timeout=self.timeout_seconds,
-                )
-            else:
-                with httpx.Client(timeout=self.timeout_seconds) as client:
-                    resp = client.post(endpoint, json=payload, headers=headers)
+            resp = self._post(endpoint, payload, headers)
+            for attempt in range(self.max_retries):
+                if resp.status_code not in _RETRYABLE_STATUS_CODES:
+                    break
+                wait = _retry_wait_seconds(resp, attempt)
+                if wait is None:
+                    break
+                time.sleep(wait)
+                resp = self._post(endpoint, payload, headers)
         except (httpx.HTTPError, httpx.InvalidURL) as exc:
             raise LLMUnavailableError(
                 f"LLM endpoint '{endpoint}' unreachable: {exc}"
@@ -418,6 +440,7 @@ def create_llm_client(
                 timeout_seconds=cfg.llm_timeout_seconds,
                 default_temperature=cfg.llm_temperature,
                 default_max_tokens=cfg.llm_max_tokens,
+                max_retries=cfg.llm_max_retries,
                 http_client=http_client,
             )
         return LocalFallbackLLMClient(personality=personality)
@@ -431,6 +454,7 @@ def create_llm_client(
             timeout_seconds=cfg.llm_timeout_seconds,
             default_temperature=cfg.llm_temperature,
             default_max_tokens=cfg.llm_max_tokens,
+            max_retries=cfg.llm_max_retries,
             http_client=http_client,
         )
 
@@ -442,5 +466,6 @@ def create_llm_client(
         timeout_seconds=cfg.llm_timeout_seconds,
         default_temperature=cfg.llm_temperature,
         default_max_tokens=cfg.llm_max_tokens,
+        max_retries=cfg.llm_max_retries,
         http_client=http_client,
     )
