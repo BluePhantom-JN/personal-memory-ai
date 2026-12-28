@@ -187,12 +187,42 @@ def _collect_allowed_pairs(results: Sequence[MemorySearchResult]) -> dict[str, s
     return pairs
 
 
+def _is_valid_piped_citation(
+    inner: str, allowed_ids: set[str], pairs: dict[str, set[str]]
+) -> bool:
+    """Check `conv | seg | ...`, including several citations in one bracket.
+
+    Models write `conv | seg_1, seg_2` and `conv | seg_1 | time, conv | seg_2 | time`;
+    every segment must belong to the conversation it is listed under.
+    """
+    first, *fields = inner.split("|")
+    conversation = _ID_LABEL_RE.sub("", first.strip()).lower()
+    if conversation not in pairs:
+        return False
+    expect_segment = True
+    for index, field in enumerate(fields):
+        tokens = [
+            _ID_LABEL_RE.sub("", token.strip()).lower() for token in re.split(r"[,;]", field)
+        ]
+        tokens = [token for token in tokens if token]
+        # The last item before another "|" may start the next citation
+        next_conversation = None
+        has_more = index < len(fields) - 1
+        if has_more and len(tokens) > 1 and tokens[-1] in pairs:
+            next_conversation = tokens.pop()
+        if expect_segment:
+            if not tokens or any(token not in pairs[conversation] for token in tokens):
+                return False
+        elif any(eid.lower() not in allowed_ids for eid in _ENTITY_ID_RE.findall(field)):
+            return False
+        expect_segment = next_conversation is not None
+        conversation = next_conversation or conversation
+    return True
+
+
 def _is_valid_citation(inner: str, allowed_ids: set[str], pairs: dict[str, set[str]]) -> bool:
     if "|" in inner:
-        # Prompt format: [conversation_id | segment_id | ...]; the two IDs must belong together
-        fields = [_ID_LABEL_RE.sub("", part.strip()).lower() for part in inner.split("|")]
-        segment_ids = [sid.strip() for sid in re.split(r"[,;]", fields[1]) if sid.strip()]
-        return fields[0] in pairs and all(sid in pairs[fields[0]] for sid in segment_ids)
+        return _is_valid_piped_citation(inner, allowed_ids, pairs)
     if inner.strip().lower() in allowed_ids:
         return True
     return all(eid.lower() in allowed_ids for eid in _ENTITY_ID_RE.findall(inner))

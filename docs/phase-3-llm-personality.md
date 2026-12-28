@@ -46,9 +46,11 @@ flowchart TB
 
 - **Identity questions** ("Who are you?", "Are you my mother?", "நீ மனிதனா?") are answered first, without history, retrieval, or an LLM call. Ordinary questions that merely start alike ("Who are you going with?", "நீங்க airport-க்கு போனீங்களா?") go through RAG.
 - **LLM skipped:** when no retrieved memory reaches `CHAT_MIN_RETRIEVAL_CONFIDENCE`, the reply is the abstention message and no LLM call is made.
-- **Citations:** in `[conversation_id | segment_id]`, the segment must belong to that conversation in the retrieved evidence; otherwise the citation is removed (`stripped_invalid_citation`). This includes Kaggle batch IDs (`batch_conv_NNNN_seg_NNNN`).
+- **Citations:** in `[conversation_id | segment_id]`, the segment must belong to that conversation in the retrieved evidence; otherwise the citation is removed (`stripped_invalid_citation`). This includes Kaggle batch IDs (`batch_conv_NNNN_seg_NNNN`). When one bracket holds several sources (`[conv | seg_1, conv | seg_2]`), every source is checked and one bad source removes the whole bracket.
 - **Model abstention:** a reply that only says nothing was found returns `abstained: true`, `sources: []`, and the flag `llm_abstained`.
 - **Human/mother claims** are blocked, including contractions ("I'm your mother"). Denials ("உணர்வுள்ள மனிதர் அல்ல") and verbatim quotes of retrieved turns are not.
+- **Speakers and style (prompt only):** the model is told to name who said or did something, never retell it as its own action, skip greetings and self-introductions, use spoken Tamil, and keep Tamil words in Tamil script. The validator does not check these, so review real replies.
+- **Busy LLM:** HTTP `429`, `502`, `503` and `504` are retried up to `LLM_MAX_RETRIES` times, waiting 1 s, then 2 s, or the server's `Retry-After`. If `Retry-After` is over 10 s, or retries run out, the API returns `503`. Timeouts are not retried.
 - **Remote LLM payload:** the system blocks are sent as one system message, because many chat templates accept only one. `<think>` reasoning is removed from replies.
 - **Voice:** `Phase3VoiceChatResponder` removes citation IDs from the spoken text; they stay in `sources`. An offline MongoDB/Qdrant returns `503`.
 
@@ -82,6 +84,7 @@ flowchart TB
 | `LLM_TIMEOUT_SECONDS` | `60.0` | HTTP request timeout for remote LLM providers. |
 | `LLM_TEMPERATURE` | `0.2` | Sampling temperature passed to remote providers. |
 | `LLM_MAX_TOKENS` | `512` | Max completion tokens passed to remote providers. |
+| `LLM_MAX_RETRIES` | `2` | Extra attempts after a temporary HTTP `429`/`502`/`503`/`504`; `0` disables retries. |
 | `PERSONALITY_CONFIG_PATH` | `./backend/app/intelligence/personality.yaml` | Overrides the personality of `mother`. By default each persona uses its own file under `backend/app/intelligence/personas/` ([personas.md](personas.md)). A relative path not found in the current folder is resolved from the repository root. |
 | `CHAT_DEFAULT_TOP_K` | `5` | Default Phase 2 retrieval window count per chat turn. |
 | `CHAT_MAX_HISTORY_TURNS` | `6` | Maximum prior session turns included in prompt context. |
