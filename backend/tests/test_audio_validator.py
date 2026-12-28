@@ -314,6 +314,31 @@ def test_review_queues_and_reject(tmp_path: Path) -> None:
     assert client.get("/api/recordings", params={"queue": "voice"}).json() == []
 
 
+def test_main_queue_keeps_long_clips_with_normal_text(tmp_path: Path) -> None:
+    source = tmp_path / "batch_transcripts.jsonl"
+    base = {**_sample_rows()[0], "speaker": "mother", "whisper_text": "", "indic_text": "a" * 60}
+    rows = [
+        {**base, "segment_id": "main", "start": 0.0, "end": 6.0},
+        {**base, "segment_id": "brief", "start": 10.0, "end": 14.0},
+        {**base, "segment_id": "empty", "start": 20.0, "end": 26.0, "indic_text": ""},
+        {**base, "segment_id": "garbled", "start": 30.0, "end": 36.0, "indic_text": "a" * 200},
+        {**base, "segment_id": "son", "start": 40.0, "end": 46.0, "speaker": "son"},
+        {**base, "segment_id": "overlap", "start": 50.0, "end": 56.0, "overlapping": True},
+    ]
+    _write_jsonl(source, rows)
+    client = TestClient(create_app(jsonl_path=source, audio_dirs=[tmp_path]))
+
+    def in_main() -> list[str]:
+        segments = client.get("/api/recording", params={"file": "call_01.wav"}).json()["segments"]
+        return [s["segment_id"] for s in segments if "main" in s["queues"]]
+
+    assert in_main() == ["main"]
+    # Shortening the text during review must not drop the clip from the queue.
+    client.post("/api/segment", json={"segment_id": "main", "text_original": "a", "verified": True})
+    assert in_main() == ["main"]
+    assert client.get("/api/recordings", params={"queue": "main"}).json()[0]["done"] == 1
+
+
 def test_pitch_guess(tmp_path: Path) -> None:
     wav = tmp_path / "tone.wav"
     with wave.open(str(wav), "wb") as wf:
