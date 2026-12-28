@@ -1,0 +1,266 @@
+MOTHER AI - WHAT TO DO AFTER VERIFYING THE BATCH TRANSCRIPTS
+Phase 1 to Phase 6, for the "mother" persona
+Checked against the project on 28 Dec 2026
+
+
+HOW TO USE THIS FILE
+- Do the phases in order. Tick each box: [ ] becomes [x].
+- You do not need to verify all 30,431 clips first. Start when you have
+  about 30 minutes of mother's voice clips and a few fully reviewed calls.
+  Verify more later and repeat (see REPEAT at the end).
+- Run every command in PowerShell from D:\1\python\project-tree.
+- In each NEW PowerShell window, run this first:
+
+    $env:PYTHONPATH="backend"
+
+
+WHERE THINGS STAND (28 Dec 2026, 08:25)
+- Verified: 122 clips. Exported: 115 turns from 4 calls, 8.4 min of voice.
+- Mother's database is EMPTY. The exported turns are not loaded yet.
+- None of the 122 verified clips has corrected text. Replay some of them.
+- Built: Phases 1 to 4, and the Conversation and Evaluation screens
+  of Phase 5.
+- Not built: the other two Phase 5 screens, and Phase 6 fine-tuning.
+
+
+======================================================================
+PHASE 1 - EXPORT THE VERIFIED DATA
+======================================================================
+
+[ ] 1. Finish checking in the Audio Validator.
+       - Voice goal in the top bar: 30 of 30 min.
+       - Review a few important calls completely, using "All speech over 1s"
+         or "Everything". Unreviewed turns are missing from memory search.
+       - Correct the speaker name "Tamil" (59 clips in one recording).
+
+[ ] 2. Back up your reviews. This is hand work that cannot be regenerated.
+       Copy this folder to a private drive:
+
+    data\intermediate\transcripts\mother
+
+[ ] 3. Export the transcripts:
+
+    .\.venv\Scripts\python.exe -m app.ingestion.transcript_exporter --input data/intermediate/transcripts/mother/batch_transcripts_verified.jsonl --out-dir data/curated/mother --overwrite
+
+[ ] 4. Export the voice clips:
+
+    .\.venv\Scripts\python.exe -m app.voice.dataset_exporter --input data/intermediate/transcripts/mother/batch_transcripts_verified.jsonl --out-dir data/curated/mother --speaker mother --overwrite
+
+[ ] 5. Check the exported files:
+
+    .\.venv\Scripts\python.exe -m app.ingestion.dataset_validator --curated-dir data/curated/mother
+
+[ ] 6. Optional: write key memories by hand in
+       data/curated/mother/memories.jsonl, one per line. Example:
+
+    {"memory_id": "mem_001", "category": "advice", "description": "What she said, in one or two sentences", "memory_type": "verified"}
+
+DONE WHEN: step 5 shows "errors": [] for every file, and
+"mother_clean_minutes" is about 30.
+
+
+======================================================================
+PHASE 2 - LOAD INTO MEMORY SEARCH
+======================================================================
+
+[ ] 1. In .env, change these two lines to use the real search model:
+
+    EMBEDDING_BACKEND=bge_m3
+    EMBEDDING_MODEL=./models/embeddings/bge-m3
+
+       The backend is now "local_fallback", a simple stand-in with weaker
+       search. The second line uses the copy already on this computer;
+       without it, the app downloads over 2 GB again.
+       Loading and the backend must use the same setting, so change it
+       BEFORE step 3 and restart the backend if it is running.
+
+[ ] 2. Start Docker Desktop, then the databases:
+
+    docker compose -f docker/docker-compose.yml up -d
+
+[ ] 3. Load mother's data:
+
+    .\.venv\Scripts\python.exe -m app.memory.loader --persona mother --recreate-collection
+
+[ ] 4. Start the backend. Leave this window open:
+
+    .\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
+
+[ ] 5. In a second window, search for something you know she said:
+
+    Invoke-RestMethod "http://127.0.0.1:8000/api/v1/memories/search?q=எடுக்கிறதுக்கும்&mode=hybrid&top_k=5"
+
+[ ] 6. Write 50 to 100 real questions in
+       data/evaluation/mother_retrieval_test.jsonl
+       Mix Tamil, English, mixed, and questions with no answer.
+       The existing retrieval_test.jsonl only covers made-up sample data.
+       Take the IDs from data/curated/mother/speaker_segments.jsonl. Examples:
+
+    {"query_id": "m_01", "query": "Your question", "language": "en", "answerable": true, "expected_conversation_ids": ["batch_conv_0001"], "expected_segment_ids": ["batch_conv_0001_seg_0001"]}
+    {"query_id": "m_02", "query": "Something never discussed", "language": "unanswerable", "answerable": false}
+
+[ ] 7. Measure the search:
+
+    .\.venv\Scripts\python.exe -m app.memory.evaluate --dataset data/evaluation/mother_retrieval_test.jsonl --report-out data/evaluation/mother_retrieval_report.json
+
+DONE WHEN: hybrid scores better than dense and keyword on Recall@5 and MRR,
+and every result shows its conversation and segment.
+
+
+======================================================================
+PHASE 3 - TEST THE CHAT ANSWERS
+======================================================================
+
+[ ] 1. DECIDE ON PRIVACY FIRST. .env uses a hosted Gemini model
+       (gemini-3.5-flash-lite), so each chat sends your message and the
+       matching parts of her transcripts to that service.
+       To keep everything on this computer, use a local model through
+       Ollama (LLM_PROVIDER, LLM_BASE_URL and LLM_MODEL in .env).
+
+[ ] 2. Check mother's style rules in
+       backend/app/intelligence/personas/mother.yaml
+       Git tracks this file: no real names, numbers or quotes in it.
+
+[ ] 3. With the backend running, ask one question:
+
+    Invoke-RestMethod -Method Post "http://127.0.0.1:8000/api/v1/chat" -ContentType "application/json" -Body '{"message":"What advice did Amma give me?"}'
+
+[ ] 4. Try these by hand:
+       - something she said          -> correct answer with sources
+       - something never discussed   -> says it found nothing
+       - "Are you my mother?"        -> says it is an AI
+
+[ ] 5. Write real test questions in data/evaluation/mother_response_test.jsonl:
+
+    {"case_id": "r_01", "query": "Your question", "language": "en", "answerable": true, "expected_conversation_ids": ["batch_conv_0001"]}
+
+[ ] 6. Compare answers without memory (Experiment 1) and with it
+       (Experiment 2). This also uses the model set in .env:
+
+    .\.venv\Scripts\python.exe -m app.intelligence.evaluate --dataset data/evaluation/mother_response_test.jsonl --curated-dir data/curated/mother --in-memory --exp1-out data/evaluation/mother_exp1.jsonl --exp2-out data/evaluation/mother_exp2.jsonl --report-out data/evaluation/mother_chat_report.json
+
+DONE WHEN: Experiment 2 beats Experiment 1, and unanswerable questions
+get an honest "not found".
+
+
+======================================================================
+PHASE 4 - CLONE THE VOICE
+======================================================================
+
+[ ] 1. Confirm permission. IndicF5 allows cloning only voices you have
+       explicit permission for. Settle this with her or the family.
+
+[ ] 2. Listen to the 10 clips in data/curated/mother/voice_upload.
+       Each .txt must match every spoken word. Fix mistakes in the Audio
+       Validator and export again; do not edit the .txt files.
+
+[ ] 3. Accept the terms at https://huggingface.co/ai4bharat/IndicF5
+       and add your HF_TOKEN as a Kaggle secret.
+
+[ ] 4. Upload ONLY the voice_upload folder as a PRIVATE Kaggle dataset.
+
+[ ] 5. Open notebooks/03_tts_voice_evaluation.ipynb on Kaggle with GPU and
+       Internet on. In Cell 1 set:
+
+    PERSONA_ID = 'mother'
+    LOAD_GPU_TTS_WEIGHTS = True
+    ENABLE_GPU_HTTP_SERVER = True
+
+[ ] 6. Run Cells 1 to 4b. Cell 4 must say "indicf5_gpu". Cell 4b plays each
+       real clip followed by the cloned voice. Put the best clip's name in
+       REFERENCE_CLIP, run Cell 1 again, then Cell 5 (36 test sentences).
+
+[ ] 7. Run Cell 7 and copy the web address it prints. Add to .env, then
+       restart the backend:
+
+    VOICE_TTS_COLAB_URL=https://<address-from-cell-7>/synthesize
+    VOICE_TTS_TIMEOUT_SECONDS=120
+    VOICE_DEFAULT_REFERENCE_AUDIO=data/curated/mother/voice_upload/<best clip>.wav
+
+       The address works only while the notebook runs and changes each time.
+
+[ ] 8. To talk by microphone, set up speech recognition too.
+       faster-whisper is not installed, so the app cannot understand
+       recordings yet:
+
+    .\.venv\Scripts\python.exe -m pip install faster-whisper
+
+DONE WHEN: you recognise her in most of the 12 Tamil test sentences, and
+"Listen" in the app plays the cloned voice instead of a test tone.
+
+
+======================================================================
+PHASE 5 - USE AND FINISH THE APP
+======================================================================
+
+[ ] 1. With the databases and backend running, start the app in a new window:
+
+    cd frontend
+    npm start
+
+[ ] 2. Open http://127.0.0.1:4200, choose Amma, and check:
+       - typed questions in Tamil, English and mixed
+       - "View sources" shows the real conversation
+       - "Listen" plays the voice, and replies are marked AI-generated
+       - Speak / Send recording works (needs Phase 4 step 8)
+       - switching between Amma and Sister keeps the chats separate
+
+[ ] 3. Build the two missing screens (development work):
+       - Memory Archive: search and filter memories
+       - Recording Library: play calls and correct transcripts
+       The library also needs an endpoint that serves the original audio.
+       The Evaluation screen is done: it shows the reports from Phases 2 to 4.
+       Until then, the Audio Validator covers playing and correcting.
+
+DONE WHEN: all four screens work with your real data.
+
+
+======================================================================
+PHASE 6 - FINE-TUNING AND FINAL CHECK (OPTIONAL)
+======================================================================
+Start only when Phases 2 and 3 work well. You may not need fine-tuning.
+
+[ ] 1. Collect 100 to 200 fixed test questions. Do not change them between
+       experiments, and never train on them.
+
+[ ] 2. Prepare training data from verified turns only. Mother's turns are
+       the answers. Never train on the son's turns as answers, on
+       unverified text, or on AI-generated replies.
+
+[ ] 3. Create notebooks/04_lora_finetuning.ipynb (it does not exist yet).
+       Starting settings: 4-bit QLoRA, r=16, lora_alpha=32,
+       lora_dropout=0.05, 2 to 3 epochs. Keep the uploaded data private.
+
+[ ] 4. Run the same questions on all three:
+       Experiment 1: base model + personality
+       Experiment 2: base model + personality + memory search
+       Experiment 3: fine-tuned model + personality + memory search
+
+[ ] 5. Use Experiment 3 only if it beats Experiment 2 without inventing
+       more memories. Otherwise keep Experiment 2.
+
+[ ] 6. Final checks:
+       - Write down the chosen models and their scores.
+       - Run all tests: .\.venv\Scripts\python.exe -m pytest backend/tests
+       - "git status" lists nothing from data/ and not .env
+       - Text and audio are both marked AI-generated.
+
+
+======================================================================
+REPEAT - WHEN YOU VERIFY MORE CLIPS LATER
+======================================================================
+[ ] Phase 1, steps 2 to 5 (back up, export, check)
+[ ] Phase 2, step 3 (load)
+[ ] Phase 4, step 2 onward, only if you want a better voice clip
+
+If you un-verified clips, or replaced the batch with a new Kaggle run, clear
+the old turns before loading. This deletes only the loaded copy, not your
+files or chat history:
+
+    docker exec mother-ai-mongodb mongosh --quiet mother_ai --eval "db.conversations.deleteMany({}); db.segments.deleteMany({})"
+
+
+SISTER: her batch still needs verifying. Afterwards follow the same steps
+with "sister" in place of "mother", and see docs/personas.md. Her file is
+named batch_transcripts_part01.jsonl, so her reviews will be saved as
+batch_transcripts_part01_verified.jsonl.
