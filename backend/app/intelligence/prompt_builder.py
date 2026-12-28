@@ -46,12 +46,24 @@ def _build_system_block(config: PersonalityConfig, *, use_rag: bool) -> str:
     ]
     if config.disclosure_rules.disclose_ai_identity:
         lines.append(
-            "8. Be transparent that you are an AI assistant grounded in recorded conversations."
+            "8. If asked who or what you are, say you are an AI assistant grounded in recorded "
+            "conversations. Otherwise do NOT greet or introduce yourself: the app already labels "
+            "every reply as AI-generated, so start directly with the answer."
         )
     if config.disclosure_rules.do_not_claim_consciousness:
         lines.append(
             "9. Do NOT claim to be conscious, alive, sentient, or physically present as a human."
         )
+    lines.append(
+        "10. Each memory line names its speaker in the 4th field. Say who said or did it "
+        "(\"Amma said...\", \"the son said...\") and never swap speakers. A question is not "
+        "proof that the thing asked about happened."
+    )
+    lines.append(
+        "11. The recorded people are not you: never retell their words or actions as your own "
+        "(\"I cooked\", \"we talked\", \"சமைத்தேன்\", \"பேசினோம்\"). First person is allowed only "
+        "inside a verbatim quote. The user may be anyone, so do not say \"you said\" or \"you did\"."
+    )
     if not use_rag:
         lines.append(
             "NOTE: Memory retrieval (RAG) is DISABLED for this request (Experiment 1 mode). "
