@@ -39,6 +39,7 @@ class StyleConfig(BaseModel):
     # persona's own way of speaking and keeps the citations in `sources` only.
     conversation_mode: Literal["recall", "companion"] = "recall"
     speaks_as: str = ""  # companion mode: whose voice, and to whom
+    speech_habits: list[str] = Field(default_factory=list)  # companion mode: how they talk
     temperature: float | None = None  # companion mode: overrides LLM_TEMPERATURE
 
 
@@ -116,8 +117,14 @@ class PersonalityConfig(BaseModel):
     )
 
 
-def load_personality_config(path: Path | str | None = None) -> PersonalityConfig:
-    """Load and validate `personality.yaml` safely."""
+def load_personality_config(
+    path: Path | str | None = None, *, user_name: str = "", user_name_tamil: str = ""
+) -> PersonalityConfig:
+    """Load and validate `personality.yaml` safely.
+
+    `user_name` and `user_name_tamil` fill `{user_name}` and `{user_name_tamil}` in speech
+    habits. If only one is set it fills both; if neither is, those habits are dropped.
+    """
     target = Path(path) if path is not None else DEFAULT_PERSONALITY_PATH
     if not target.is_absolute() and not target.is_file():
         # The configured default is repo-relative; the server may start in another folder.
@@ -131,7 +138,15 @@ def load_personality_config(path: Path | str | None = None) -> PersonalityConfig
     data = yaml.safe_load(raw_text)
     if not isinstance(data, Mapping):
         raise ValueError(f"Personality config at {target} must be a YAML mapping.")
-    return PersonalityConfig.model_validate(dict(data))
+    config = PersonalityConfig.model_validate(dict(data))
+    name = user_name.strip() or user_name_tamil.strip()
+    tamil_name = user_name_tamil.strip() or name
+    config.style.speech_habits = [
+        habit.replace("{user_name}", name).replace("{user_name_tamil}", tamil_name)
+        for habit in config.style.speech_habits
+        if name or "{user_name" not in habit
+    ]
+    return config
 
 
 def resolve_response_language(text: str, hint: str = "auto") -> str:

@@ -1,25 +1,48 @@
-# Session Handoff
+# Handoff: Current State and Next Step
 
-## Current Context
-- **Branch:** `feat/session-summary` (created from `main` at `19f721e`, which matched `origin/main` `0/0` on fetch).
-- **Last completed subtask:** Added workspace skill `.agents/skills/session-summary/SKILL.md` and initialized tracked `memory/` files (`project-summary.md`, `handoff.md`, `decisions.md`).
+Last checked: 2026-12-31, branch `feat/docker-full-stack`, cut from `main` at `8c02acf`. Update this file in place when a task ends.
 
-## Pre-Existing Uncommitted Changes (Untouched)
-These existed before `feat/session-summary` work and were intentionally left unmodified:
-- `backend/tests/test_voice_cloning_inputs.py` — adds an `ipython_stub` fixture for notebook dry-run/benchmark tests.
-- `notebooks/02_batch_transcription.ipynb` — contains uncommitted cell execution outputs. **Privacy check:** inspect and strip execution outputs (including any external Drive IDs/logs) before committing.
-- `.agents/skills/doc-on-change/` — untracked workspace skill requiring doc updates after code/config/notebook changes.
+## State
+| | `mother` | `sister` |
+| :--- | :--- | :--- |
+| Verified call turns, loaded in MongoDB | 16,475 | 90,376, plus 5,316 WhatsApp |
+| Conversations | 626 | 310 |
+| Search chunks in Qdrant | 3,193 | 19,077 |
+| Voice clips | 382 (40 min) | 6,554 (443 min) |
+| Reference clips in `voice_upload/` | 10 | 7 |
+| Hand-written `memories.jsonl` | none | none |
+| Search test on real data | 65 questions | none |
 
-## Known Limits & Verification State
-- **Tests not re-run in this session** (docs/skill files only). To verify backend:
-  `$env:PYTHONPATH="backend"; .\.venv\Scripts\python.exe -m pytest backend/tests -v`
-- **Frontend tests/build:** `cd frontend; npm test -- --watch=false; npm run build`
-- **Phase 5 current limits** (per [docs/phase-5-angular-ui.md](../docs/phase-5-angular-ui.md)):
-  - `POST /api/v1/chat/voice` accepts no `session_id`, so voice turns are isolated from typed chat history.
-  - No endpoint serves original call audio yet, so the source panel cannot play original recordings.
-  - Memory Archive, Recording Library, and Evaluation Dashboard screens are still planned.
+- **Mother's search scores (28 Dec):** hybrid Recall@5 0.86, MRR 0.785. **0 of 15 unanswerable questions were rejected.** All 50 answerable questions are Tamil; none are English or mixed.
+- **Persona speech habits (31 Dec):** `sister` says "na"; `mother` is stricter and ends replies with `USER_NAME` from `.env`. Checked with a few live replies only; rebuild the backend image to use them.
+- **Chat:** companion mode was merged on 31 Dec and has no evaluation report. The saved chat reports are from 26 Dec, before it.
+- **Chat screen (31 Dec):** the "AI-generated" label was removed from replies; rebuild the frontend image to see it.
+- **One-command start:** Compose now runs MongoDB, Qdrant, backend and UI. Checked on 31 Dec: health, UI, personas and memory search (first search about 27 s while `bge-m3` loads). A Gemini chat message was not tested.
+- **Public link for testing:** the Compose `share` profile puts a password page and a Cloudflare quick tunnel in front of the UI ([README](../README.md)). It was opened on 31 Dec; stop `tunnel` and `share` when testing ends.
+- **Notebook 03** uses ngrok by default, with an optional fixed `NGROK_DOMAIN`. The setting was checked against the ngrok agent, but no live tunnel was run.
+- **Tests:** frontend 32 of 32 pass. Backend 211 of 214 pass; see problem 1.
 
-## Exact Next Step
-1. Decide whether to commit `feat/session-summary` (`.agents/skills/session-summary/SKILL.md` and `memory/*.md`) cleanly on its own, separate from the pre-existing uncommitted files above.
-2. Before committing `notebooks/02_batch_transcription.ipynb`, clear its execution outputs; review/commit `backend/tests/test_voice_cloning_inputs.py` and `.agents/skills/doc-on-change/` separately if desired.
-3. For feature work, continue Phase 5 screens (Memory Archive, Recording Library, or Evaluation Dashboard) per [docs/phase-5-angular-ui.md](../docs/phase-5-angular-ui.md), or address the `POST /api/v1/chat/voice` `session_id` gap.
+## Known problems
+1. **Three backend tests fail while `VOICE_TTS_COLAB_URL` in `.env` is a dead address.** They start command-line tools that read the real `.env`; `conftest.py` only shields code in the test process. They pass with the setting empty. Affected: `test_progress_bars.py` (1), `test_voice_engine.py` (2).
+2. **The voice address is dead**, so cloned voice fails until the notebook runs again and `.env` is updated.
+3. **"Verified" probably does not mean checked by ear.** Sister's three files went from 0 to about 90,000 verified after the 28 Dec backup; mother's went from 122 to 16,475 the same day. Treat the text as mostly unchecked ASR output.
+4. **Microphone chat does not work yet:** `faster-whisper` is not installed, in `.venv` or in the backend image.
+5. `POST /chat/voice` takes no `session_id`, so voice turns are not part of the typed chat.
+6. No endpoint serves the original call audio, so sources cannot be played.
+7. [after-verification-steps.txt](../docs/after-verification-steps.txt) has useful commands, but its "Where things stand" section is out of date.
+
+## Plan, in order
+- [ ] **1. Fix the three tests (next step).** Set `VOICE_TTS_COLAB_URL` and the other remote settings to empty in `backend/tests/conftest.py`, so child processes inherit them.
+- [ ] **2. Tune search rejection.** Raise the `RETRIEVAL_MIN_*` scores for `bge_m3` and re-run `app.memory.evaluate`. Target: reject most unanswerable questions while Recall@5 stays near 0.86. Add English and mixed questions.
+- [ ] **3. Spot-check the data.** Listen to a random sample for each persona, check speaker and text, and check every reference clip fully.
+- [ ] **4. Test sister and companion mode.** Write `sister_retrieval_test.jsonl` and measure it. Try small talk, real past events, events that never happened, and "are you real?".
+- [ ] **5. Get voice working.** Confirm permission to clone each voice, set up the ngrok domain ([steps](../docs/phase-4-step-by-step.md)), run notebook 03 on Kaggle, update `.env`, and install `faster-whisper` (also add it to `backend/requirements-docker.txt`).
+- [ ] **6. Add `session_id` to `/chat/voice`.**
+- [ ] **7. Build the Memory Archive screen.** Its search endpoint exists; check that it supports the planned filters.
+- [ ] **8. Build the Recording Library screen.** It first needs endpoints to play the original audio and save corrections.
+- [ ] **9. Phase 6, optional.** Fix 100-200 test questions, then compare no memory, memory search, and QLoRA.
+- [ ] **10. Voice fine-tuning, optional, after step 5.** Only if plain IndicF5 cloning is not close enough; see Options in [project-summary.md](project-summary.md).
+
+## Decisions for the user
+- Is it acceptable for private transcript text to go to hosted Gemini, or should chat move to the local model?
+- Were the clips marked verified in bulk? If so, how much should be checked by ear?

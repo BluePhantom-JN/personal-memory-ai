@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 import httpx
@@ -394,3 +395,20 @@ def test_companion_prompt_drops_the_reporting_rules():
     assert "a mother, talking to her son" in prompt.system_block
     assert "Say who said or did it" not in prompt.system_block
     assert "never as facts" in prompt.memories_block
+
+
+def test_companion_prompt_lists_each_personas_own_speech_habits():
+    personas = Path(__file__).resolve().parents[1] / "app/intelligence/personas"
+
+    def system_block(name: str, user_name: str) -> str:
+        config = load_personality_config(personas / f"{name}.yaml", user_name=user_name)
+        return build_prompt(
+            "Hi", language="ta", personality=config, retrieved_results=[], companion=True,
+        ).system_block
+
+    assert "சரிண்ணா" in system_block("sister", "Testname")
+    mother = system_block("mother", "Testname")
+    assert '"Testname"' in mother and "{user_name" not in mother and "சரிண்ணா" not in mother
+    # Without a name, the habit that needs it is dropped and no placeholder leaks
+    unnamed = system_block("mother", "")
+    assert "his name" not in unnamed and "{user_name" not in unnamed

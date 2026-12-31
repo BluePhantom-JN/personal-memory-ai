@@ -16,7 +16,7 @@ Both Colab and Kaggle run Python 3.13, which `pyannote.audio` 3.x, `ctranslate2`
   - **Clean single-speaker dataset measurement:** Filters `voice_dataset.jsonl` strictly to `speaker == PERSONA_ID`, `verified != False`, `overlapping == False`, `noisy == False`, and `clipped == False`.
   - **Model policy:** Explicitly excludes **XTTS-v2** (no Tamil support) and evaluates **IndicF5** and **Indic-Speak** (with a pluggable acoustic dry-run fallback when GPU weights aren't loaded) on the fixed 36-sentence benchmark (`12 ta`, `12 en`, `12 ta-en`) across all 6 rubric dimensions.
   - **AI-generated labelling:** Tags every generated WAV sidecar JSON and `tts_evaluation_report.json` with `ai_generated: true`, `ai_generated_label: "AI-generated"`, and `memory_type: "generated"`.
-  - **Optional GPU HTTP endpoint:** Set `ENABLE_GPU_HTTP_SERVER = True` to launch FastAPI (`POST /synthesize`) behind a `cloudflared` or `ngrok` tunnel and pass `<tunnel-url>/synthesize` as `VOICE_TTS_COLAB_URL` to the local backend.
+  - **Optional GPU HTTP endpoint:** Set `ENABLE_GPU_HTTP_SERVER = True` to launch FastAPI (`POST /synthesize`) behind an `ngrok` (fixed URL with `NGROK_DOMAIN`, needs the `NGROK_AUTHTOKEN` secret) or `cloudflared` tunnel and pass `<tunnel-url>/synthesize` as `VOICE_TTS_COLAB_URL` to the local backend.
 
 ## Planned Notebooks
 - `04_lora_finetuning.ipynb` — Optional QLoRA experiment on verified mother-only conversation pairs.

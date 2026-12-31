@@ -102,11 +102,11 @@ describe('Chat', () => {
     vi.restoreAllMocks();
   });
 
-  it('shows a labelled reply and opens the cited source', async () => {
+  it('shows a reply without an AI-generated label and opens the cited source', async () => {
     (await send('What did she say?')).flush(REPLY);
     await fixture.whenStable();
 
-    expect(page.querySelector('.reply .badge')!.textContent).toBe('AI-generated');
+    expect(page.querySelector('.reply')!.textContent).not.toContain('AI-generated');
     expect(page.querySelector('.words')!.textContent).toBe('Prepare well1.');
 
     page.querySelector<HTMLButtonElement>('.cite')!.click();

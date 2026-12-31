@@ -1,0 +1,6 @@
+# Backend container: core API plus the BGE-M3 embedder (CPU).
+# Torch comes from the CPU-only index in backend/Dockerfile. Pins match the tested local .venv.
+-r requirements-core.txt
+FlagEmbedding==1.4.2
+transformers==4.57.6
+sentence-transformers==5.7.0

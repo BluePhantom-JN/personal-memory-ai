@@ -52,6 +52,8 @@ flowchart TB
 | `recall` | `personality.yaml` (default, evaluation) | Reports what was said, with inline citations, and abstains when nothing matches. |
 
 - `style.speaks_as` says whose voice it is and to whom; `style.temperature` overrides `LLM_TEMPERATURE` in companion mode.
+- `style.speech_habits` lists ways of speaking the model should copy in companion mode. `sister` uses it for "na" / "ண்ணா" (short for "anna"); `mother` uses it to be stricter and end replies with the user's name.
+- `{user_name}` and `{user_name_tamil}` in a speech habit are filled from `USER_NAME` and `USER_NAME_TAMIL` (Tamil script) in `.env`, so real names stay out of Git. A habit that needs the name is dropped when it is empty.
 - `local_fallback` and `use_rag=false` always use recall behaviour.
 - Companion replies carry the flag `companion_mode`, plus `no_memory_used` and `grounded: false` when no memory was cited.
 - Weak matches (below `CHAT_MIN_RETRIEVAL_CONFIDENCE`) only show the model how the persona talks and are never returned as sources.
@@ -113,7 +115,7 @@ The abstention and citation rules below describe recall mode.
 
 ```powershell
 # 1. Start MongoDB + Qdrant (127.0.0.1 only) and FastAPI backend
-docker compose -f docker/docker-compose.yml up -d
+docker compose -f docker/docker-compose.yml up -d mongodb qdrant
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --reload --host 127.0.0.1 --port 8000
 
 # 2. Send a grounded chat turn and inspect stored sources

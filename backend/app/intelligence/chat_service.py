@@ -328,7 +328,11 @@ def build_chat_service(
 ) -> ChatService:
     """Construct a ChatService using application Settings."""
     cfg = settings or get_settings()
-    personality = load_personality_config(cfg.personality_config_path)
+    personality = load_personality_config(
+        cfg.personality_config_path,
+        user_name=cfg.user_name,
+        user_name_tamil=cfg.user_name_tamil,
+    )
     return ChatService(
         memory_manager=memory_manager,
         llm_client=llm_client,

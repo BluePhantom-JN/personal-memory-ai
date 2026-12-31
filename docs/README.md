@@ -79,7 +79,7 @@ flowchart TB
 2. ASR transcribes speech and detects language.
 3. Runs the exact same RAG + LLM + validation pipeline above.
 4. Eligible TTS model (`IndicF5` / `Indic-Speak`) synthesizes audio from the validated text.
-5. UI plays audio (labelled **AI-generated**) alongside the text and clickable original memory sources.
+5. UI plays audio alongside the text and clickable original memory sources.
 
 ---
 

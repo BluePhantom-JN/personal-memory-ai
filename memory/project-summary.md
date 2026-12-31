@@ -1,47 +1,75 @@
-# Mother AI — Project Summary
+# Mother AI: Project Summary
 
-## Goals
-- Private, local-first, single-user multilingual (Tamil / English / Tamil-English mixed) personal memory AI.
-- Built from verified 2-speaker `.mp3` call recordings (`mother` / `son`) and WhatsApp `.txt` exports.
-- Every factual answer must cite underlying verified memories or explicitly abstain when none match.
+Stable facts: goal, environment, options, plan. Current state and next step: [handoff.md](handoff.md). Permanent choices: [decisions.md](decisions.md).
 
-## Constraints
-- **Local machine (CPU-only):** Windows, Intel Core i7-8650U, 16 GB RAM — runs FastAPI (`:8000`), MongoDB (`:27017`), Qdrant (`:6333`), FFmpeg prep, Audio Validator (`:8010`), and Angular UI (`:4200`).
-- **GPU offload (Colab / Kaggle):** `pyannote.audio` diarization (`num_speakers=2`), ASR benchmarking/batch runs, TTS evaluation, and optional QLoRA fine-tuning live in `notebooks/*.ipynb`.
-- **Privacy:** Bind services to `127.0.0.1` only. Never commit `.env`, `data/raw/**`, `data/intermediate/**`, `data/curated/**`, `data/evaluation/**`, or model weights (`models/**`).
-- **Data integrity:** Keep `data/raw/` strictly read-only. Never overwrite `text_original`. Never index `memory_type: "generated"` replies as factual memories; label AI outputs explicitly.
+## Goal
+Private, single-user, local-first AI that talks in the style and voice of two family **personas**, `mother` (default) and `sister`. It works in Tamil, English and mixed, from their call recordings and WhatsApp chats. Facts about the past must come from stored memories. Everything generated is marked AI-generated in the API and saved data, not on each reply in the UI.
 
-## Phase Status
-Source of truth: [README.md](../README.md) and [docs/README.md](../docs/README.md).
-- **Phase 0** (Setup, Docker MongoDB + Qdrant, FastAPI starter): Complete
-- **Phase 1** (Inventory, FFmpeg, WhatsApp parser, diarization/ASR notebooks, Audio Validator): Complete
-- **Phase 2** (MongoDB + Qdrant Hybrid RAG, `BAAI/bge-m3`): Complete
-- **Phase 3** (LLM, `personality.yaml`, prompt builder, response validator): Complete
-- **Phase 4** (Voice ASR/TTS, `/voice/synthesize`, `/chat/voice`): Complete
-- **Phase 5** (Angular 21 UI): In progress — Conversation and Evaluation screens built; Memory Archive, Recording Library planned
-- **Phase 6** (Experiments 1–3, optional QLoRA fine-tuning): Planned
+## How it works
+Calls (MP3) → 16 kHz WAV → Kaggle GPU (speaker split + Tamil ASR) → Audio Validator → `data/curated/<persona>/` → MongoDB + Qdrant → `/chat` (hybrid search + LLM) → optional cloned voice → Angular UI.
 
-## Interfaces & Contracts
-- **FastAPI entrypoint:** [backend/app/main.py](../backend/app/main.py) (prefix `/api/v1`)
-  - `GET /api/v1/health` — [health.py](../backend/app/api/v1/health.py)
-  - `GET /api/v1/conversations`, `GET /api/v1/conversations/{conversation_id}` — [conversations.py](../backend/app/api/v1/conversations.py)
-  - `GET /api/v1/memories/search` — [memories.py](../backend/app/api/v1/memories.py)
-  - `POST /api/v1/chat`, `GET /api/v1/chat/{chat_id}/sources` — [chat.py](../backend/app/api/v1/chat.py)
-  - `POST /api/v1/voice/synthesize`, `GET /api/v1/voice/audio/{audio_id}`, `POST /api/v1/chat/voice` — [voice.py](../backend/app/api/v1/voice.py)
-- **Error status mapping (`main.py`):** `LLMConfigurationError`/`AudioValidationError` → `400`, `UploadTooLargeError` → `413`, `AudioFormatError` → `415`, `LLMUnavailableError`/`VoiceBackendUnavailableError` → `503`.
-- **Config template:** [.env.example](../.env.example) (`MONGODB_URI`, `QDRANT_URL`, `QDRANT_COLLECTION`, `DEFAULT_NUM_SPEAKERS=2`, `AUDIO_TARGET_SAMPLE_RATE=16000`, `EMBEDDING_MODEL=BAAI/bge-m3`, `LLM_PROVIDER=auto`, `LLM_MODEL`, `LLM_BASE_URL`, `LLM_API_KEY`, `PERSONALITY_CONFIG_PATH`, `CHAT_DEFAULT_TOP_K=5`, `CHAT_MAX_HISTORY_TURNS=6`, `CHAT_MIN_RETRIEVAL_CONFIDENCE=0.25`, `VOICE_CHAT_RESPONDER=placeholder`, `HF_TOKEN`). Voice remote URLs documented in `README.md`: `VOICE_TTS_COLAB_URL`, `VOICE_ASR_COLAB_URL` (inspect `backend/app/core/config.py` for defaults).
-- **Frontend proxy:** `frontend/proxy.conf.json` forwards `/api` to FastAPI (`127.0.0.1:8000`).
+Each persona has its own database, Qdrant collection, personality file and voice clips ([docs/personas.md](../docs/personas.md)).
 
-## Key File Paths
-- **Backend modules:** `backend/app/core/`, `backend/app/database/` (`mongodb.py`, `qdrant.py`), `backend/app/ingestion/`, `backend/app/memory/`, `backend/app/intelligence/` (includes `personality.yaml`), `backend/app/voice/`, `backend/app/schemas/`
-- **Backend tests:** `backend/tests/` (16 `test_*.py` modules)
-- **Frontend (Phase 5):** `frontend/src/app/chat/` (`chat.*`, `source-panel.*`), `frontend/src/app/core/` (`chat-api.ts`, `conversation.ts`, `citations.ts`, `voice-recorder.ts`)
-- **Tools:** `tools/audio_validator/app.py`, `tools/audio_validator/static/index.html`
-- **Notebooks:** `notebooks/01_pilot_diarization_dual_asr_colab.ipynb`, `notebooks/01_pilot_diarization_dual_asr_kaggle.ipynb`, `notebooks/02_batch_transcription.ipynb`, `notebooks/03_tts_voice_evaluation.ipynb`
-- **Infra / CI:** `docker/docker-compose.yml`, `.github/workflows/git.yml`, `.github/workflows/pytest-pr-main.yml`
-- **Docs & Skills:** `docs/phase-0-setup.md` through `docs/phase-6-finetuning-eval.md`, `.agents/skills/mother-ai-phase/SKILL.md`, `.agents/skills/session-summary/SKILL.md`
+## Phases
+| Phase | Status | Doc |
+| :--- | :--- | :--- |
+| 0 Setup | Done | [phase-0](../docs/phase-0-setup.md) |
+| 1 Audio, transcripts, validator | Done | [phase-1](../docs/phase-1-dataset-audio.md) |
+| 2 Memory search | Done, needs tuning | [phase-2](../docs/phase-2-memory-rag.md) |
+| 3 LLM chat, companion mode | Done | [phase-3](../docs/phase-3-llm-personality.md) |
+| 4 Voice | Code done; the GPU server is started by hand | [phase-4](../docs/phase-4-voice-synthesis.md) |
+| 5 Angular UI | Conversation and Evaluation done; 2 screens missing | [phase-5](../docs/phase-5-angular-ui.md) |
+| 6 Fine-tuning | Not started, optional | [phase-6](../docs/phase-6-finetuning-eval.md) |
 
-## Ambiguous / Check Directly
-- **TTS candidate list:** `README.md` (top / Phase 4 intro) and `docs/README.md` mention `IndicF5` / `Indic-Speak`, while `README.md` Phase 4 step 4 says `XTTS-v2` and `Indic-Speak` are excluded. Inspect [docs/phase-4-voice-synthesis.md](../docs/phase-4-voice-synthesis.md) and [notebooks/03_tts_voice_evaluation.ipynb](../notebooks/03_tts_voice_evaluation.ipynb) before changing TTS code or docs.
-- **Exact settings defaults beyond `.env.example`:** Inspect `backend/app/core/config.py`.
-- **Uncommitted skill doc:** `.agents/skills/doc-on-change/SKILL.md` exists locally (untracked).
+## Environment
+- Windows 11, i7-8650U, 16 GB RAM, no NVIDIA GPU. Heavy models run on Kaggle or Colab (`notebooks/`).
+- Python 3.10 in `.venv`, Node 24, Angular 21, Docker Desktop. Run commands from the repo root in PowerShell.
+- All services bind to `127.0.0.1`: API 8000, UI 4200, MongoDB 27017, Qdrant 6333, Audio Validator 8010, optional local IndicF5 8020.
+
+```powershell
+docker compose -f docker/docker-compose.yml up -d            # whole app; add --build after code changes
+
+# Or by hand, for live reload (stop the backend and frontend containers first)
+$env:PYTHONPATH="backend"
+docker compose -f docker/docker-compose.yml up -d mongodb qdrant
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
+cd frontend; npm start                          # UI, in a second window
+.\.venv\Scripts\python.exe -m pytest backend/tests -q
+cd frontend; npm test -- --watch=false
+```
+
+Main `.env` settings (template: [.env.example](../.env.example); all defaults: [config.py](../backend/app/core/config.py)):
+
+| Setting | In use | Note |
+| :--- | :--- | :--- |
+| `EMBEDDING_BACKEND`, `EMBEDDING_MODEL` | `bge_m3`, local copy in `models/` | Load and search with the same backend, or scores are 0 |
+| `LLM_PROVIDER`, `LLM_MODEL` | `openai_compatible`, `gemini-3.5-flash-lite` | Hosted: chat text and matching transcript parts leave the computer |
+| `VOICE_CHAT_RESPONDER` | `phase3` | The default `placeholder` ignores memories |
+| `VOICE_TTS_COLAB_URL` | set | Fixed with an ngrok domain (`NGROK_DOMAIN` in notebook 03); a `cloudflared` address changes every run |
+| `RETRIEVAL_MIN_DENSE_SCORE`, `RETRIEVAL_MIN_SPARSE_SCORE` | defaults 0.25, 0.15 | Too low for `bge_m3`; see handoff |
+
+## Options
+| Choice | Options | Recommendation |
+| :--- | :--- | :--- |
+| LLM | Hosted Gemini / local Ollama (`gemma4:e2b-it-qat` is installed) | Gemini for now; compare the local model on the same questions if privacy matters more |
+| Voice (TTS) | Kaggle/Colab GPU / local CPU server in `tools/indicf5_local` (15-30+ s per sentence) | Kaggle GPU. XTTS-v2 has no Tamil and is excluded |
+| Speech input (ASR) | `faster-whisper` on this computer / remote `VOICE_ASR_COLAB_URL` | Install `faster-whisper` first and check its speed |
+| Reply style | `companion` / `recall`, set per persona in `backend/app/intelligence/personas/` | Companion for chat; recall for evaluation |
+| LLM fine-tuning | Memory search only / add QLoRA | Skip unless it beats memory search in the Phase 6 gate |
+| Voice fine-tuning (later) | Plain IndicF5 cloning / fine-tune IndicF5 with `f5_tts/train/finetune_cli.py` from [AI4Bharat/IndicF5](https://github.com/AI4Bharat/IndicF5) | Later, only if plain cloning is not close enough; see below |
+
+**Voice fine-tuning, for later (not started):**
+- It needs a GPU (Kaggle), so the training clips and text would be uploaded as a private dataset. Get each person's permission first.
+- Start with `sister` (443 min of clips; `mother` has 40). Pick 45-60 min of the cleanest clips and correct their text by ear.
+- Risks: mostly unchecked transcripts, 16 kHz phone-quality audio (the model outputs 24 kHz), and no fine-tuning guide for IndicF5, so the scripts may need changes.
+- Keep the trained model only if it clearly beats plain cloning on the same 5-10 Tamil sentences.
+
+## Where the code is
+- `backend/app/`: `api/v1/` (endpoints), `ingestion/`, `memory/`, `intelligence/`, `voice/`, `database/`, `core/` (settings, personas)
+- `frontend/src/app/`: `chat/`, `evaluation/`, `core/`
+- `tools/audio_validator/`, `tools/indicf5_local/`, `notebooks/`, `backend/tests/`
+
+## Rules
+- `data/raw/` is read-only. Never overwrite `text_original`. Never index generated replies as memories.
+- Never commit `data/`, `models/`, `.env`, real names, phone numbers, transcripts or tunnel addresses. `memory/` is tracked in Git.
+- After a code change, update its doc ([doc-on-change](../.agents/skills/doc-on-change/SKILL.md)).

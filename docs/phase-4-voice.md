@@ -15,7 +15,7 @@ flowchart LR
     CORE --> TXT["Validated Text + Sources"]
     TXT --> TTS["TTS Engine (tts.py)<br/>IndicF5 / Indic-Speak<br/>(Colab GPU Endpoint)"]
     TTS --> WAV["AI-Generated Audio Response"]
-    WAV --> PLAYER["Angular Audio Player<br/>(Labelled AI-generated)"]
+    WAV --> PLAYER["Angular Audio Player"]
 ```
 
 ## How It Works
@@ -49,7 +49,7 @@ Start with simple HTTP request-response (add WebSockets/streaming only after cor
 - `POST /api/v1/voice/synthesize` — text in → audio out
 
 ## Safeguards
-- Every generated audio clip carries metadata and UI badge: **AI-generated**.
+- Every generated audio clip carries **AI-generated** metadata. The UI shows no badge on replies.
 - Original `.mp3` recordings are never modified or overwritten.
 
 ## Plan & Deliverables
