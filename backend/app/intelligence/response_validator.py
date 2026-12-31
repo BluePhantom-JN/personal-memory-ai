@@ -273,6 +273,77 @@ def strip_citations(text: str) -> str:
     return cleaned.strip() or text
 
 
+_BRACKETED_ID_RE = re.compile(
+    rf"\s*[\[(][^\[\]()]*{_ENTITY_ID}[^\[\]()]*[\])]", re.IGNORECASE
+)
+
+
+def validate_companion_response(
+    raw_reply: str,
+    *,
+    language: str,
+    personality: PersonalityConfig,
+    retrieved_results: Sequence[MemorySearchResult],
+) -> ValidationResult:
+    """Validate a companion reply: citations move out of the text and into `sources`.
+
+    Small talk needs no memory, so a reply without citations is allowed but reported as
+    `grounded=False`. Only memories the model cited are returned as sources.
+    """
+    flags = ["companion_mode"]
+    evidence = [item for item in retrieved_results if item.memory_type != MemoryType.GENERATED]
+    if len(evidence) < len(retrieved_results):
+        flags.append("filtered_generated_memory")
+
+    raw = _HISTORY_TAG_RE.sub("", raw_reply or "").strip()
+    cited_ids = {token.lower() for token in _ENTITY_ID_RE.findall(raw)}
+    if cited_ids - _collect_allowed_ids(evidence):
+        flags.append("stripped_invalid_citation")
+    reply = _ENTITY_ID_RE.sub("", _BRACKETED_ID_RE.sub("", raw))
+    reply = re.sub(r"[ \t]{2,}", " ", reply).strip()
+
+    def _fixed(text: str, flag: str, *, abstained: bool) -> ValidationResult:
+        return ValidationResult(
+            reply=text, grounded=True, abstained=abstained, confidence=0.0,
+            validation_flags=[*flags, flag],
+        )
+
+    if not reply:
+        return _fixed(
+            personality.abstention_messages.for_language(language), "empty_llm_reply", abstained=True
+        )
+    if personality.disclosure_rules.do_not_claim_consciousness and _has_consciousness_claim(reply):
+        return _fixed(
+            personality.ai_identity_notices.for_language(language),
+            "consciousness_claim_blocked",
+            abstained=False,
+        )
+
+    cited = [
+        item
+        for item in evidence
+        if cited_ids
+        & {sid.lower() for sid in (item.segment_id, item.citation.segment_id, *item.segment_ids)}
+    ]
+    if not cited and _has_ungrounded_memory_claim(reply):
+        return _fixed(
+            personality.abstention_messages.for_language(language),
+            "ungrounded_memory_claim",
+            abstained=True,
+        )
+    sources = extract_chat_sources(cited)
+    if not sources:
+        flags.append("no_memory_used")
+    return ValidationResult(
+        reply=reply,
+        grounded=bool(sources),
+        abstained=False,
+        confidence=round(max((src.confidence for src in sources), default=0.0), 4),
+        sources=sources,
+        validation_flags=flags,
+    )
+
+
 def _without_evidence_quotes(text: str, results: Sequence[MemorySearchResult]) -> str:
     """Drop verbatim quotes of retrieved turns, so safety checks see only the AI's own words."""
     evidence = [

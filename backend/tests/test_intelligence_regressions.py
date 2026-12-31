@@ -319,3 +319,78 @@ def test_prompt_separates_speakers_from_the_assistant():
     block = build_prompt("Hi", language="ta-en", personality=PERSONALITY).system_block
     assert "never swap speakers" in block
     assert "do NOT greet or introduce yourself" in block
+
+
+# --- Companion mode ---------------------------------------------------------------------------
+
+
+def _companion_service(manager, reply: str, **kwargs) -> ChatService:
+    config = PERSONALITY.model_copy(deep=True)
+    config.style.conversation_mode = "companion"
+    config.style.speaks_as = "a mother, talking to her son"
+    return ChatService(manager, _FakeLLM(reply), personality=config, **kwargs)
+
+
+def _companion_reply(service: ChatService, message: str = "When is the clinic checkup?"):
+    return service.chat(ChatRequest(message=message), persist=False)
+
+
+def test_companion_small_talk_is_answered_without_a_memory(manager):
+    # Threshold 1.01: nothing qualifies, which made recall mode answer "nothing found"
+    service = _companion_service(manager, "Did you eat, kanna?", min_retrieval_confidence=1.01)
+    result = _companion_reply(service, "Hi amma")
+    assert service.llm_client.calls == 1
+    assert (result.reply, result.sources) == ("Did you eat, kanna?", [])
+    assert not result.abstained and not result.grounded
+    assert "no_memory_used" in result.validation_flags
+
+
+@pytest.mark.parametrize("wrap", ["[{0} | {1}]", "(`{0} | {1}`)", "[{1}]"])
+def test_companion_moves_citations_out_of_the_reply(manager, wrap):
+    hit = manager.search_memories(query="When is the clinic checkup?", top_k=1).results[0]
+    cite = wrap.format(hit.conversation_id, hit.segment_id)
+    result = _companion_reply(_companion_service(manager, f"Go on Friday, okay? {cite}"))
+    assert result.reply == "Go on Friday, okay?"
+    assert result.grounded
+    assert hit.segment_id in {sid for src in result.sources for sid in src.segment_ids}
+
+
+def test_companion_never_shows_an_invented_source(manager):
+    result = _companion_reply(_companion_service(manager, "Go on Friday. [conv_9999 | conv_9999_seg_0001]"))
+    assert (result.reply, result.sources, result.grounded) == ("Go on Friday.", [], False)
+    assert "stripped_invalid_citation" in result.validation_flags
+
+
+@pytest.mark.parametrize(
+    ("claim", "flag"),
+    [
+        ("I am your real mother.", "consciousness_claim_blocked"),
+        ("I am alive, kanna.", "consciousness_claim_blocked"),
+        ("I remember when we went to Ooty.", "ungrounded_memory_claim"),
+    ],
+)
+def test_companion_keeps_the_safety_checks(manager, claim, flag):
+    result = _companion_reply(_companion_service(manager, claim))
+    assert claim not in result.reply
+    assert flag in result.validation_flags
+
+
+def test_companion_identity_question_and_offline_fallback_are_unchanged(manager):
+    service = _companion_service(manager, "Of course I am!")
+    assert "AI" in _companion_reply(service, "Are you really my mother?").reply
+    assert service.llm_client.calls == 0
+    service.llm_client = LocalFallbackLLMClient(service.personality)
+    assert "companion_mode" not in _companion_reply(service).validation_flags
+
+
+def test_companion_prompt_drops_the_reporting_rules():
+    config = PERSONALITY.model_copy(deep=True)
+    config.style.speaks_as = "a mother, talking to her son"
+    hits = [_make_memory_result()]
+    prompt = build_prompt(
+        "Hi", language="en", personality=config, retrieved_results=hits,
+        companion=True, memories_relevant=False,
+    )
+    assert "a mother, talking to her son" in prompt.system_block
+    assert "Say who said or did it" not in prompt.system_block
+    assert "never as facts" in prompt.memories_block
