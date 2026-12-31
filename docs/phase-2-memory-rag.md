@@ -63,6 +63,22 @@ Each persona has its own database and collection; see [personas.md](personas.md)
 
 The first command writes `speaker_segments.jsonl` and `conversations.jsonl` from verified turns ([details](phase-1-dataset-audio.md)). The loader stops with an error if one `conversation_id` belongs to two source files, instead of silently dropping turns.
 
+### Loading time and progress
+
+BGE-M3 on the laptop CPU needs about 0.4 seconds per passage, so a load of 17,000 passages takes about 2 hours. FlagEmbedding runs the first batch of every `encode()` call twice; the embedder therefore sends up to 16 batches per call (`_BATCHES_PER_ENCODE_CALL` in `embeddings.py`).
+
+The loader shows a `Chunking & indexing conversations` bar with the calls done and time left. From another window, count what is stored:
+
+```powershell
+# Passages searchable so far (rises during the load)
+(Invoke-RestMethod -Method Post "http://127.0.0.1:6333/collections/sister_ai_memories/points/count" -ContentType "application/json" -Body '{"exact":true}').result.count
+
+# Turns and conversations stored (written at the start of the load)
+docker exec mother-ai-mongodb mongosh --quiet sister_ai --eval "print(db.segments.countDocuments({}), db.conversations.countDocuments({}))"
+```
+
+For mother, use `mother_ai_memories` and `mother_ai`.
+
 ## Plan & Deliverables
 1. `backend/app/database/mongodb.py` and `backend/app/database/qdrant.py`
 2. `backend/app/memory/chunking.py`, `embeddings.py`, `retrieval.py`, `memory_manager.py`

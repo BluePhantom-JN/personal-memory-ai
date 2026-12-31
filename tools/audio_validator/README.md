@@ -16,6 +16,7 @@ The conversation in order, with the current clip open and the ASR draft filled i
 
 | Queue | Contains |
 |---|---|
+| Main clips (opens first) | The best voice clips: 5 to 12 s, with a normal amount of draft text for their length. Start here |
 | Voice clips | The persona (mother or sister), no overlap, 2.5 to 12 s: the clips `dataset_exporter.py` can use |
 | All speech over 1s | Any speaker, no overlap: for the memory transcripts |
 | Everything | Every clip, including "mm" and overlaps |

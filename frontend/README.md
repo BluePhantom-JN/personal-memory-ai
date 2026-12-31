@@ -1,6 +1,6 @@
-# Mother AI — Angular UI (Phase 5)
+# project-tree — Angular UI (Phase 5)
 
-Local web interface for the FastAPI backend. Built so far: the Conversation screen.
+Local web interface for the FastAPI backend. Built so far: the Conversation and Evaluation screens.
 
 ```powershell
 cd frontend

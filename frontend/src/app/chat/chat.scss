@@ -1,7 +1,8 @@
 :host {
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  flex: 1;
+  min-height: 0;
 }
 
 [hidden] {
@@ -29,11 +30,6 @@
   padding: 10px 20px;
   background: var(--panel);
   border-bottom: 1px solid var(--line);
-}
-
-h1 {
-  margin: 0;
-  font-size: 18px;
 }
 
 .subtitle {

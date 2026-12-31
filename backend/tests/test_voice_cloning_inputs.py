@@ -352,7 +352,7 @@ def _batch_config(tmp_path: Path, persona: str) -> dict:
     cells = ["".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code"][:3]
     ns: dict = {}
     for cell in cells:
-        cell = cell.replace("PERSONA_ID = 'mother'", f"PERSONA_ID = {persona!r}")
+        cell = re.sub(r"(?m)^PERSONA_ID = '\w+'", f"PERSONA_ID = {persona!r}", cell)
         cell = re.sub(r"GDRIVE_FILE_ID = '[^']*'", "GDRIVE_FILE_ID = ''", cell)
         cell = re.sub(r"(?m)^(\s+)!pip.*$", r"\1pass", cell)
         _run(cell.replace("/kaggle/", f"{tmp_path.as_posix()}/kaggle/"), ns)
