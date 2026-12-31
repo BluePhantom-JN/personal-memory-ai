@@ -27,8 +27,11 @@ Each persona has its own database, Qdrant collection, personality file and voice
 - All services bind to `127.0.0.1`: API 8000, UI 4200, MongoDB 27017, Qdrant 6333, Audio Validator 8010, optional local IndicF5 8020.
 
 ```powershell
+docker compose -f docker/docker-compose.yml up -d            # whole app; add --build after code changes
+
+# Or by hand, for live reload (stop the backend and frontend containers first)
 $env:PYTHONPATH="backend"
-docker compose -f docker/docker-compose.yml up -d
+docker compose -f docker/docker-compose.yml up -d mongodb qdrant
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
 cd frontend; npm start                          # UI, in a second window
 .\.venv\Scripts\python.exe -m pytest backend/tests -q
@@ -42,7 +45,7 @@ Main `.env` settings (template: [.env.example](../.env.example); all defaults: [
 | `EMBEDDING_BACKEND`, `EMBEDDING_MODEL` | `bge_m3`, local copy in `models/` | Load and search with the same backend, or scores are 0 |
 | `LLM_PROVIDER`, `LLM_MODEL` | `openai_compatible`, `gemini-3.5-flash-lite` | Hosted: chat text and matching transcript parts leave the computer |
 | `VOICE_CHAT_RESPONDER` | `phase3` | The default `placeholder` ignores memories |
-| `VOICE_TTS_COLAB_URL` | set | Changes every time the voice notebook starts |
+| `VOICE_TTS_COLAB_URL` | set | Fixed with an ngrok domain (`NGROK_DOMAIN` in notebook 03); a `cloudflared` address changes every run |
 | `RETRIEVAL_MIN_DENSE_SCORE`, `RETRIEVAL_MIN_SPARSE_SCORE` | defaults 0.25, 0.15 | Too low for `bge_m3`; see handoff |
 
 ## Options

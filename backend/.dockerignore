@@ -1,0 +1,6 @@
+*
+!app
+!requirements-core.txt
+!requirements-docker.txt
+**/__pycache__
+**/*.pyc

@@ -148,14 +148,23 @@ In **Cell 1** of [03_tts_voice_evaluation.ipynb](../notebooks/03_tts_voice_evalu
 ```python
 LOAD_GPU_TTS_WEIGHTS = True
 ENABLE_GPU_HTTP_SERVER = True
-TUNNEL_PROVIDER = 'cloudflared'   # no token required; or 'ngrok' with NGROK_AUTHTOKEN secret
+TUNNEL_PROVIDER = 'ngrok'         # fixed URL; or 'cloudflared' (no account, but a new URL each run)
+NGROK_DOMAIN = '<your-name>.ngrok-free.dev'
 ```
+**One-time ngrok setup (keeps the URL the same every session):**
+1. Create a free account at https://ngrok.com and copy your authtoken from the dashboard.
+2. Copy your domain from the dashboard's **Domains** page and set it as `NGROK_DOMAIN`.
+3. Add the authtoken as the `NGROK_AUTHTOKEN` secret in Kaggle (**Add-ons → Secrets**) or Colab. Never paste it into the notebook.
+4. Set `VOICE_TTS_COLAB_URL=https://<your-name>.ngrok-free.dev/synthesize` in `.env`, then run `docker compose -f docker/docker-compose.yml up -d`.
+
+After that, only the notebook has to be started for voice. Anyone who knows the URL can call the server while it runs, so do not share it, and stop the session when you finish.
+
 *(Note: Cell 4 installs `IndicF5` in its own environment and stops with an error if it cannot load. It needs a real `*mother*ref*.wav` clip with a same-named `.txt` transcript; create both with `python -m app.voice.dataset_exporter`. `Indic-Speak` is excluded because it cannot clone voices.)*
 
-Run Cells **1–7**. Cell 7 launches FastAPI (`GET /health`, `POST /synthesize`) inside the GPU runtime and prints a public tunnel URL (for example `https://something.trycloudflare.com`).
+Run Cells **1–7**. Cell 7 launches FastAPI (`GET /health`, `POST /synthesize`) inside the GPU runtime and prints the full `/synthesize` URL to use as `VOICE_TTS_COLAB_URL`.
 
 ### Step 3 — Connect Your Local Machine to the GPU URL
-Append `/synthesize` to the printed tunnel URL:
+Use the printed URL, which already ends in `/synthesize`:
 
 - **Option 1 — Direct CLI call:**
   ```powershell
