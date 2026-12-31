@@ -116,6 +116,9 @@ def _build_companion_block(config: PersonalityConfig) -> str:
         "12. Earlier assistant turns are tagged as AI-generated. Do not copy the tag, and do not "
         "treat them as memories.",
     ]
+    if config.style.speech_habits:
+        lines.append("### SPEECH HABITS (apply in every reply)")
+        lines.extend(f"- {habit}" for habit in config.style.speech_habits)
     return "\n".join(lines)
 
 

@@ -84,6 +84,8 @@ class Settings(BaseSettings):
     llm_max_tokens: int = 512
     llm_max_retries: int = 2  # extra attempts after HTTP 429/502/503/504
     personality_config_path: Path = Path("./backend/app/intelligence/personality.yaml")
+    user_name: str = ""  # fills {user_name} in persona speech habits; keep real names in .env
+    user_name_tamil: str = ""  # fills {user_name_tamil}: the same name in Tamil script
     chat_default_top_k: int = 5
     chat_max_history_turns: int = 6
     chat_min_retrieval_confidence: float = 0.25

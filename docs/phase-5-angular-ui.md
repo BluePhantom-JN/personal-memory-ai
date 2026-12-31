@@ -19,7 +19,7 @@
 ```mermaid
 flowchart TB
     subgraph Angular["Angular App (frontend/ — localhost:4200)"]
-        S1["Conversation Screen<br/>Text + Mic + Audio Player<br/>Inline Source Drawer + AI Badge"]
+        S1["Conversation Screen<br/>Text + Mic + Audio Player<br/>Inline Source Drawer"]
         S2["Memory Archive Screen<br/>Hybrid Search + Filters<br/>(category, language, verified)"]
         S3["Recording Library Screen<br/>Play Original .mp3 + Timestamped<br/>Transcript Editor & Speaker Map"]
         S4["Evaluation Dashboard<br/>ASR WER/CER, RAG Recall@K/MRR,<br/>Model & Voice Scores"]
@@ -35,7 +35,7 @@ Every screen has the same header: the name **project-tree** and links to the bui
 
 ```mermaid
 flowchart LR
-    T["Typed message"] -->|"POST /chat"| R["Reply labelled AI-generated"]
+    T["Typed message"] -->|"POST /chat"| R["Reply"]
     M["Speak, then Send recording"] -->|"POST /chat/voice"| R
     R --> C["Numbered citations + View sources"]
     C -->|"GET /conversations/{id}"| P["Source panel:<br/>every turn in the cited window"]

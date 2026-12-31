@@ -52,7 +52,7 @@
             </article>
           } @else {
             <article class="reply">
-              <h2 class="badge">AI-generated</h2>
+              <h2 class="hidden">{{ persona().display_name }}</h2>
               <!-- Spaces are kept inside .words, so this must stay on one line. -->
               <!-- prettier-ignore -->
               <p class="words">@for (part of message.parts; track $index) {@if ('text' in part) {{{ part.text }}} @else {<button type="button" class="cite" [attr.aria-label]="'Source ' + (part.source + 1)" (click)="showSources(message, part.source, $event)">{{ part.source + 1 }}</button>}}</p>
