@@ -14,10 +14,13 @@ Last checked: 2026-12-31, branch `feat/docker-full-stack`, cut from `main` at `8
 | Search test on real data | 65 questions | none |
 
 - **Mother's search scores (28 Dec):** hybrid Recall@5 0.86, MRR 0.785. **0 of 15 unanswerable questions were rejected.** All 50 answerable questions are Tamil; none are English or mixed.
+- **Persona speech habits (31 Dec):** `sister` says "na"; `mother` is stricter and ends replies with `USER_NAME` from `.env`. Checked with a few live replies only; rebuild the backend image to use them.
 - **Chat:** companion mode was merged on 31 Dec and has no evaluation report. The saved chat reports are from 26 Dec, before it.
+- **Chat screen (31 Dec):** the "AI-generated" label was removed from replies; rebuild the frontend image to see it.
 - **One-command start:** Compose now runs MongoDB, Qdrant, backend and UI. Checked on 31 Dec: health, UI, personas and memory search (first search about 27 s while `bge-m3` loads). A Gemini chat message was not tested.
+- **Public link for testing:** the Compose `share` profile puts a password page and a Cloudflare quick tunnel in front of the UI ([README](../README.md)). It was opened on 31 Dec; stop `tunnel` and `share` when testing ends.
 - **Notebook 03** uses ngrok by default, with an optional fixed `NGROK_DOMAIN`. The setting was checked against the ngrok agent, but no live tunnel was run.
-- **Tests:** frontend 32 of 32 pass. Backend 210 of 213 pass; see problem 1.
+- **Tests:** frontend 32 of 32 pass. Backend 211 of 214 pass; see problem 1.
 
 ## Known problems
 1. **Three backend tests fail while `VOICE_TTS_COLAB_URL` in `.env` is a dead address.** They start command-line tools that read the real `.env`; `conftest.py` only shields code in the test process. They pass with the setting empty. Affected: `test_progress_bars.py` (1), `test_voice_engine.py` (2).
@@ -38,6 +41,7 @@ Last checked: 2026-12-31, branch `feat/docker-full-stack`, cut from `main` at `8
 - [ ] **7. Build the Memory Archive screen.** Its search endpoint exists; check that it supports the planned filters.
 - [ ] **8. Build the Recording Library screen.** It first needs endpoints to play the original audio and save corrections.
 - [ ] **9. Phase 6, optional.** Fix 100-200 test questions, then compare no memory, memory search, and QLoRA.
+- [ ] **10. Voice fine-tuning, optional, after step 5.** Only if plain IndicF5 cloning is not close enough; see Options in [project-summary.md](project-summary.md).
 
 ## Decisions for the user
 - Is it acceptable for private transcript text to go to hosted Gemini, or should chat move to the local model?

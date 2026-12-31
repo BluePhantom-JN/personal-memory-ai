@@ -63,6 +63,37 @@ services:
     ports:
       - "127.0.0.1:4200:80"
 
+  # Temporary public link, off by default: docker compose ... --profile share up -d
+  share:
+    image: nginx:1.28-alpine
+    container_name: mother-ai-share
+    profiles: ["share"]
+    restart: "no"
+    depends_on:
+      - frontend
+    env_file:
+      - path: ./.env.share # SHARE_USER and SHARE_PASSWORD, gitignored
+        required: false
+    volumes:
+      - ./share.conf:/etc/nginx/conf.d/default.conf:ro
+    # Refuses to start without a password
+    command:
+      - sh
+      - -c
+      - |
+        : "$${SHARE_USER:?missing in docker/.env.share}" "$${SHARE_PASSWORD:?missing in docker/.env.share}"
+        printf '%s:{PLAIN}%s\n' "$$SHARE_USER" "$$SHARE_PASSWORD" > /etc/nginx/share.htpasswd
+        exec nginx -g 'daemon off;'
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: mother-ai-tunnel
+    profiles: ["share"]
+    restart: "no"
+    depends_on:
+      - share
+    command: tunnel --no-autoupdate --url http://share:80
+
 volumes:
   mongo_data:
   qdrant_data:

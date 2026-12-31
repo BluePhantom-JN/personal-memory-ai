@@ -126,7 +126,7 @@ In [notebook 03](../notebooks/03_tts_voice_evaluation.ipynb) set `PERSONA_ID`, t
 3. If it is a new kind of relative, extend the "are you my ...?" and "I am your ..." patterns in `personality.py` and `response_validator.py`, so the assistant never claims to be that person.
 
 ## Safeguards
-- The assistant always says it is an AI and not the person, and replies and audio stay labelled as AI-generated.
+- The assistant always says it is an AI and not the person, and replies and audio stay marked as AI-generated in the API and saved data. The UI shows no label on each reply; the start screen says it is an AI.
 - `personas.yaml` and the personality files are tracked in Git: no real names, numbers, or quotes.
 - `data/archive/` is gitignored like the other data folders.
 

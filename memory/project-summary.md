@@ -3,7 +3,7 @@
 Stable facts: goal, environment, options, plan. Current state and next step: [handoff.md](handoff.md). Permanent choices: [decisions.md](decisions.md).
 
 ## Goal
-Private, single-user, local-first AI that talks in the style and voice of two family **personas**, `mother` (default) and `sister`. It works in Tamil, English and mixed, from their call recordings and WhatsApp chats. Facts about the past must come from stored memories. Everything generated is labelled AI-generated.
+Private, single-user, local-first AI that talks in the style and voice of two family **personas**, `mother` (default) and `sister`. It works in Tamil, English and mixed, from their call recordings and WhatsApp chats. Facts about the past must come from stored memories. Everything generated is marked AI-generated in the API and saved data, not on each reply in the UI.
 
 ## How it works
 Calls (MP3) → 16 kHz WAV → Kaggle GPU (speaker split + Tamil ASR) → Audio Validator → `data/curated/<persona>/` → MongoDB + Qdrant → `/chat` (hybrid search + LLM) → optional cloned voice → Angular UI.
@@ -55,7 +55,14 @@ Main `.env` settings (template: [.env.example](../.env.example); all defaults: [
 | Voice (TTS) | Kaggle/Colab GPU / local CPU server in `tools/indicf5_local` (15-30+ s per sentence) | Kaggle GPU. XTTS-v2 has no Tamil and is excluded |
 | Speech input (ASR) | `faster-whisper` on this computer / remote `VOICE_ASR_COLAB_URL` | Install `faster-whisper` first and check its speed |
 | Reply style | `companion` / `recall`, set per persona in `backend/app/intelligence/personas/` | Companion for chat; recall for evaluation |
-| Fine-tuning | Memory search only / add QLoRA | Skip unless it beats memory search in the Phase 6 gate |
+| LLM fine-tuning | Memory search only / add QLoRA | Skip unless it beats memory search in the Phase 6 gate |
+| Voice fine-tuning (later) | Plain IndicF5 cloning / fine-tune IndicF5 with `f5_tts/train/finetune_cli.py` from [AI4Bharat/IndicF5](https://github.com/AI4Bharat/IndicF5) | Later, only if plain cloning is not close enough; see below |
+
+**Voice fine-tuning, for later (not started):**
+- It needs a GPU (Kaggle), so the training clips and text would be uploaded as a private dataset. Get each person's permission first.
+- Start with `sister` (443 min of clips; `mother` has 40). Pick 45-60 min of the cleanest clips and correct their text by ear.
+- Risks: mostly unchecked transcripts, 16 kHz phone-quality audio (the model outputs 24 kHz), and no fine-tuning guide for IndicF5, so the scripts may need changes.
+- Keep the trained model only if it clearly beats plain cloning on the same 5-10 Tamil sentences.
 
 ## Where the code is
 - `backend/app/`: `api/v1/` (endpoints), `ingestion/`, `memory/`, `intelligence/`, `voice/`, `database/`, `core/` (settings, personas)

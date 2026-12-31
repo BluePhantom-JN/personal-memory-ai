@@ -60,6 +60,7 @@ Open `http://127.0.0.1:4200`. The first run builds the images, which takes a whi
 - **Do not use `down -v`:** it deletes the database volumes.
 - **Cloned voice:** start [notebook 03](notebooks/03_tts_voice_evaluation.ipynb) on Kaggle separately. With an ngrok domain its URL stays the same, so `VOICE_TTS_COLAB_URL` is set once ([setup](docs/phase-4-step-by-step.md#4-how-to-connect-gpu-google-colab-or-kaggle)). Text chat works without it.
 - **Servers on this computer** (Ollama, local IndicF5): inside the container `127.0.0.1` is the container itself, so use `http://host.docker.internal:<port>` in `.env`.
+- **Temporary public link:** put `SHARE_USER` and a long random `SHARE_PASSWORD` in `docker/.env.share` (gitignored), then run `docker compose -f docker/docker-compose.yml --profile share up -d`. `docker logs mother-ai-tunnel` shows the `trycloudflare.com` address, which changes when the tunnel restarts. Anyone with the password can read every persona's conversations. Close it with `docker compose -f docker/docker-compose.yml stop tunnel share`.
 - **Developing with live reload:** start only the databases with `docker compose -f docker/docker-compose.yml up -d mongodb qdrant`, then run the backend and UI by hand as described below. Stop the `backend` and `frontend` containers first, because they use the same ports.
 
 ---
@@ -410,7 +411,7 @@ npm install
 npm start
 ```
 
-**Verification check:** open `http://127.0.0.1:4200`, ask a question, and expect a reply labelled **AI-generated** with a **View sources** button, or "No matching memory found". Then open **Evaluation** (`/evaluation`) to see the scores of the reports saved in `data/evaluation/`.
+**Verification check:** open `http://127.0.0.1:4200`, ask a question, and expect a reply with a **View sources** button, or "No matching memory found". Then open **Evaluation** (`/evaluation`) to see the scores of the reports saved in `data/evaluation/`.
 
 Voice input needs a speech recognition backend (`VOICE_ASR_COLAB_URL`, or `faster-whisper` installed) and `VOICE_CHAT_RESPONDER=phase3`. Without them the screen says what is missing.
 
