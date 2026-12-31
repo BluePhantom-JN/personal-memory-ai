@@ -1,6 +1,6 @@
 # Handoff: Current State and Next Step
 
-Last checked: 2026-12-31, branch `feat/search-tuning` (commit `c605850`; the later sister speed-up and notes are not committed), cut from `main` at `f1797ab`. Update this file in place when a task ends.
+Last checked: 2026-12-31, branch `feat/search-tuning`, cut from `main` at `f1797ab`. Update this file in place when a task ends.
 
 ## State
 | | `mother` | `sister` |
