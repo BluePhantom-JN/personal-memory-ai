@@ -19,7 +19,10 @@ import {
 } from '../core/chat-api';
 import { spokenText } from '../core/citations';
 import { AssistantMessage, Conversation, Message, UserMessage } from '../core/conversation';
+import { Icon } from '../core/icon';
+import { dayLabel, timeLabel } from '../core/message-time';
 import { VoiceRecorder } from '../core/voice-recorder';
+import { ContactList } from './contact-list';
 import { SourcePanel } from './source-panel';
 
 /** `VoiceSynthesizeRequest.text` limit in backend/app/schemas/voice.py. */
@@ -27,7 +30,7 @@ const MAX_SPOKEN_CHARS = 2000;
 
 @Component({
   selector: 'app-chat',
-  imports: [SourcePanel],
+  imports: [ContactList, Icon, SourcePanel],
   templateUrl: './chat.html',
   styleUrl: './chat.scss',
 })
@@ -54,6 +57,22 @@ export class Chat {
     return message?.role === 'assistant' ? message.sources : null;
   });
 
+  /** Messages with the date to show above them, and whether they start a new group. */
+  protected readonly rows = computed(() => {
+    const messages = this.conversation.messages();
+    return messages.map((message, i) => {
+      const previous = messages[i - 1];
+      const day = message.at ? dayLabel(message.at) : '';
+      const newDay = day !== '' && day !== (previous?.at ? dayLabel(previous.at) : '');
+      return {
+        message,
+        day: newDay ? day : '',
+        first: newDay || previous?.role !== message.role,
+      };
+    });
+  });
+  protected readonly timeLabel = timeLabel;
+
   /** Empty until the backend answers. */
   protected readonly personas = signal<Persona[]>([]);
   protected readonly persona = computed<Persona>(() => {
@@ -71,6 +90,11 @@ export class Chat {
     );
   });
 
+  /** Position in the contact list, which decides the avatar colour. */
+  protected readonly personaIndex = computed(() =>
+    Math.max(0, this.personas().indexOf(this.persona())),
+  );
+
   private readonly input = viewChild.required<ElementRef<HTMLTextAreaElement>>('input');
   private readonly log = viewChild.required<ElementRef<HTMLElement>>('log');
   private readonly audio = new Audio();
@@ -85,6 +109,7 @@ export class Chat {
     effect(() => {
       this.conversation.messages().length;
       this.conversation.waiting();
+      this.personas(); // on a phone, the contact row takes height from the chat
       setTimeout(() => {
         const log = this.log().nativeElement;
         log.scrollTop = log.scrollHeight;

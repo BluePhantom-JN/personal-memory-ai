@@ -42,8 +42,9 @@ flowchart LR
     R -->|"POST /voice/synthesize"| L["Listen"]
 ```
 
+- **Layout:** like a messaging app. Contacts are on the left with their latest message, its time and a count of unread replies; on a phone they become a row above the chat. Messages show their time, with a date above the first message of each day. "typing…" appears while a reply is being made. There is no "online" status or read tick, because nothing real stands behind them.
 - **Text:** Enter sends, Shift+Enter adds a line. Enter does not send while a Tamil input method is composing a word. The language can be detected or chosen.
-- **Voice:** **Speak** starts recording; **Send recording** or **Discard** ends it. Clips are not saved by the browser.
+- **Voice:** the microphone button is shown while the message box is empty and becomes the send button when you type. It starts recording; **Send recording** or **Discard** ends it. Clips are not saved by the browser.
 - **Citations:** `[conversation | segment | time]` in a reply becomes a numbered button that opens that source.
 - **Source panel:** shows speaker, date, recording timestamps and Verified / Not verified. The API's `snippet` holds only the first turn of a cited window, so the panel loads the whole window. If that fails, it shows the snippet.
 - **Listen:** reads the reply without citations (2,000 characters at most).
@@ -59,7 +60,7 @@ What the screen says when something is not set up:
 | TTS is `local_fallback` | Audio plays with a note that it is a test tone |
 | `VOICE_CHAT_RESPONDER=placeholder` | Reply shows a note that voice is not connected to memories |
 
-**Persona switcher (Amma / Sister):** the header buttons come from `GET /api/v1/personas`. Each persona keeps its own messages and backend session. Switching stops audio and recording and closes the source panel; an answer still on its way arrives in the conversation that asked for it. **New conversation** clears only the open persona. See [personas.md](personas.md).
+**Persona switcher (Amma / Sister):** the contact list comes from `GET /api/v1/personas`. Each persona keeps its own messages and backend session. Switching stops audio and recording and closes the source panel; an answer still on its way arrives in the conversation that asked for it. **New conversation** clears only the open persona. See [personas.md](personas.md).
 
 Current limits:
 - `POST /chat/voice` takes no `session_id`, so a voice message cannot refer to earlier messages, and later typed messages do not see it.
@@ -67,7 +68,7 @@ Current limits:
 
 | File | Purpose |
 | :--- | :--- |
-| `frontend/src/app/chat/` | Conversation screen and source panel |
+| `frontend/src/app/chat/` | Conversation screen, contact list and source panel |
 | `frontend/src/app/core/chat-api.ts` | Backend calls and response types |
 | `frontend/src/app/core/conversation.ts` | Messages and session of each persona, saving and restoring |
 | `frontend/src/app/core/citations.ts` | Turns citations into source numbers |

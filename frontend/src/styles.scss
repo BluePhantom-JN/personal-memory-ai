@@ -10,6 +10,8 @@
   --accent: #17654f;
   --on-accent: #fff;
   --tint: #e3f0ea;
+  --chat: #ebeeea;
+  --sent: #d5ecdf;
   --mother: #a23b5c;
   --other: #2b5f9e;
   --warn: #7a4b00;
@@ -28,6 +30,8 @@
     --accent: #6fcfae;
     --on-accent: #0d211a;
     --tint: #223b32;
+    --chat: #111614;
+    --sent: #1f4a3b;
     --mother: #f2a0b8;
     --other: #9cc3f2;
     --warn: #f3cd86;
@@ -78,11 +82,53 @@ button {
     cursor: default;
   }
 
+  &.quiet {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    background: none;
+    border-color: transparent;
+    color: var(--muted);
+
+    &:hover:not(:disabled) {
+      background: var(--tint);
+      border-color: transparent;
+      color: var(--text);
+    }
+  }
+
   &.primary {
     background: var(--accent);
     border-color: var(--accent);
     color: var(--on-accent);
     font-weight: 600;
+  }
+}
+
+// Read by screen readers only.
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  background: var(--mother);
+  border-radius: 50%;
+  color: var(--panel);
+  font-size: 18px;
+  font-weight: 600;
+
+  &.alt {
+    background: var(--other);
   }
 }
 

@@ -2,11 +2,13 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { Subscription } from 'rxjs';
 
 import { ChatApi, ChatLanguage, ChatSource, describeError } from './chat-api';
-import { ReplyPart, parseReply } from './citations';
+import { ReplyPart, parseReply, spokenText } from './citations';
 
 export interface UserMessage {
   id: number;
   role: 'user';
+  /** When it was sent (ms). Missing in conversations saved by older versions. */
+  at?: number;
   text: string;
   /** Spoken rather than typed. */
   voice: boolean;
@@ -17,6 +19,7 @@ export interface UserMessage {
 export interface AssistantMessage {
   id: number;
   role: 'assistant';
+  at?: number;
   parts: ReplyPart[];
   sources: ChatSource[];
   language: string;
@@ -35,6 +38,8 @@ interface Thread {
   sessionId: string | null;
   messages: Message[];
   waiting: boolean;
+  /** Replies that arrived while another persona was open. */
+  unread?: number;
 }
 
 interface Saved {
@@ -73,7 +78,23 @@ export class Conversation {
   /** Show another persona. An answer still on its way arrives in the thread that asked. */
   switchTo(personaId: string): void {
     this.activeId.set(personaId);
+    if (this.threads()[personaId]?.unread) {
+      this.patch(personaId, { unread: 0 });
+    }
     this.save();
+  }
+
+  /** What a contact list shows about one persona. */
+  latest(personaId: string): { text: string; at?: number; waiting: boolean; unread: number } {
+    const { messages, waiting, unread = 0 } = this.threads()[personaId] ?? EMPTY;
+    const last = messages.at(-1);
+    let text = '';
+    if (last?.role === 'user') {
+      text = `You: ${last.text || 'Voice message'}`;
+    } else if (last) {
+      text = spokenText(last.parts);
+    }
+    return { text, at: last?.at, waiting, unread };
   }
 
   sendText(text: string, language: ChatLanguage): void {
@@ -159,12 +180,15 @@ export class Conversation {
 
   private addReply(persona: string, reply: Omit<AssistantMessage, 'id' | 'role'>): void {
     this.add(persona, { id: this.nextId++, role: 'assistant', ...reply });
+    if (persona !== this.activeId()) {
+      this.patch(persona, { unread: (this.threads()[persona].unread ?? 0) + 1 });
+    }
     this.save();
   }
 
   private add(persona: string, message: Message): void {
     const messages = this.threads()[persona]?.messages ?? [];
-    this.patch(persona, { messages: [...messages, message] });
+    this.patch(persona, { messages: [...messages, { ...message, at: Date.now() }] });
   }
 
   private update(

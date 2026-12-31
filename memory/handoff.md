@@ -20,11 +20,11 @@ Last checked: 2026-12-31, branch `feat/search-tuning`, cut from `main` at `f1797
 - **To use the new search in Docker,** rebuild the backend image.
 - **Persona speech habits (31 Dec):** `sister` says "na"; `mother` is stricter and ends replies with `USER_NAME` from `.env`. Checked with a few live replies only; rebuild the backend image to use them.
 - **Chat:** companion mode was merged on 31 Dec and has no evaluation report. The saved chat reports are from 26 Dec, before it.
-- **Chat screen (31 Dec):** the "AI-generated" label was removed from replies; rebuild the frontend image to see it.
+- **Chat screen (31 Dec):** redesigned like a messaging app (contact list, bubbles, times, typing indicator) on branch `feat/chat-ui`, cut from `feat/search-tuning`. Replies carry no "AI-generated" label; the start screen still says it is an AI.
 - **One-command start:** Compose now runs MongoDB, Qdrant, backend and UI. Checked on 31 Dec: health, UI, personas and memory search (first search about 27 s while `bge-m3` loads). A Gemini chat message was not tested.
 - **Public link for testing:** the Compose `share` profile puts a password page and a Cloudflare quick tunnel in front of the UI ([README](../README.md)). It was opened on 31 Dec; stop `tunnel` and `share` when testing ends.
 - **Notebook 03** uses ngrok by default, with an optional fixed `NGROK_DOMAIN`. The setting was checked against the ngrok agent, but no live tunnel was run.
-- **Tests:** frontend 32 of 32 pass. Backend 211 of 214 pass; see problem 1.
+- **Tests:** frontend 36 of 36 pass. Backend 211 of 214 pass; see problem 1.
 
 ## Known problems
 1. **Three backend tests fail while `VOICE_TTS_COLAB_URL` in `.env` is a dead address.** They start command-line tools that read the real `.env`; `conftest.py` only shields code in the test process. They pass with the setting empty. Affected: `test_progress_bars.py` (1), `test_voice_engine.py` (2).
