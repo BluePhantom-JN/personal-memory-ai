@@ -154,6 +154,7 @@ class ChatService:
 
         # 3. Retrieve verified memories via Phase 2 Hybrid RAG (unless Experiment 1 no-RAG mode)
         retrieved_results: list[MemorySearchResult] = []
+        search_relevant = False
         if request.use_rag:
             top_k = request.top_k if request.top_k is not None else self.default_top_k
             search_response = self.memory_manager.search_memories(
@@ -163,6 +164,7 @@ class ChatService:
                 filters=effective_filters,
             )
             retrieved_results = list(search_response.results)
+            search_relevant = search_response.relevant
 
         # 4. Load evidence-backed personality observations if enabled
         observations: list[dict[str, Any]] = []
@@ -178,10 +180,15 @@ class ChatService:
             and request.use_rag
             and self.llm_client.provider_name != "local_fallback"
         )
+        if not companion and not search_relevant:
+            # Weak matches are useful only as style examples, which recall mode does not use
+            retrieved_results = []
         best_match = max(
             (r.confidence for r in retrieved_results if r.memory_type != MemoryType.GENERATED),
             default=0.0,
         )
+
+        memories_relevant = search_relevant and best_match >= self.min_retrieval_confidence
 
         # 5. Build 4-block grounded prompt
         prompt = build_prompt(
@@ -194,7 +201,7 @@ class ChatService:
             use_rag=request.use_rag,
             max_history_turns=self.max_history_turns,
             companion=companion,
-            memories_relevant=best_match >= self.min_retrieval_confidence,
+            memories_relevant=memories_relevant,
         )
 
         # 6. Call pluggable LLM provider
@@ -232,9 +239,7 @@ class ChatService:
                 language=detected_language,
                 personality=self.personality,
                 # Weak matches only showed the model how the persona talks; they prove nothing
-                retrieved_results=(
-                    retrieved_results if best_match >= self.min_retrieval_confidence else []
-                ),
+                retrieved_results=retrieved_results if memories_relevant else [],
             )
         else:
             validated = validate_response(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from threading import Lock
 from typing import Any, Callable, Mapping, Sequence
 
 from tqdm import tqdm
@@ -13,6 +14,7 @@ from app.database.qdrant import QdrantVectorStore
 from app.memory.chunking import chunk_conversation_segments
 from app.memory.embeddings import BaseEmbedder, create_embedder
 from app.memory.retrieval import HybridRetriever
+from app.memory.tanglish import TanglishConverter, is_tanglish
 from app.schemas.memory import (
     ConversationDetailResponse,
     ConversationListResponse,
@@ -61,6 +63,9 @@ class MemoryManager:
         min_sparse_score: float = 0.15,
         min_hybrid_score: float = 0.0,
         prefetch_limit: int = 20,
+        relevant_dense_score: float = 0.0,
+        relevant_sparse_score: float = 0.0,
+        convert_tanglish: bool = False,
         reranker: Callable[[str, list[dict[str, Any]]], list[dict[str, Any]]] | None = None,
     ) -> None:
         self.mongo = mongo
@@ -69,6 +74,8 @@ class MemoryManager:
         self.chunk_min_turns = chunk_min_turns
         self.chunk_max_turns = chunk_max_turns
         self.chunk_overlap_turns = chunk_overlap_turns
+        self._tanglish: TanglishConverter | None = None
+        self._tanglish_lock = Lock()
         self.retriever = HybridRetriever(
             mongo=mongo,
             qdrant=qdrant,
@@ -78,7 +85,23 @@ class MemoryManager:
             min_sparse_score=min_sparse_score,
             min_hybrid_score=min_hybrid_score,
             prefetch_limit=prefetch_limit,
+            relevant_dense_score=relevant_dense_score,
+            relevant_sparse_score=relevant_sparse_score,
+            query_converter=self._convert_tanglish if convert_tanglish else None,
         )
+
+    def _convert_tanglish(self, query: str) -> tuple[str | None, bool]:
+        """Tamil-script query, and whether to search the original text as well.
+
+        Uses this persona's own words, collected on the first Tanglish search.
+        """
+        if not is_tanglish(query):
+            return None, False
+        with self._tanglish_lock:
+            if self._tanglish is None:
+                self._tanglish = TanglishConverter(self.mongo.iter_segment_texts())
+            converter = self._tanglish
+        return converter.convert(query), converter.has_latin_turns
 
     @classmethod
     def from_settings(
@@ -135,6 +158,9 @@ class MemoryManager:
             min_sparse_score=cfg.retrieval_min_sparse_score,
             min_hybrid_score=cfg.retrieval_min_hybrid_score,
             prefetch_limit=cfg.retrieval_rrf_prefetch_limit,
+            relevant_dense_score=cfg.retrieval_relevant_dense_score,
+            relevant_sparse_score=cfg.retrieval_relevant_sparse_score,
+            convert_tanglish=cfg.retrieval_convert_tanglish,
         )
 
     def index_conversation(
@@ -260,6 +286,7 @@ class MemoryManager:
         seg_count = self.mongo.upsert_segments(
             seg_records, show_progress=show_progress
         )
+        self._tanglish = None  # new turns may bring new words
         mem_count = self.mongo.upsert_memories(
             mem_records, show_progress=show_progress
         )

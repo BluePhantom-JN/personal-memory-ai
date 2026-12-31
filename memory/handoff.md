@@ -1,6 +1,6 @@
 # Handoff: Current State and Next Step
 
-Last checked: 2026-12-31, branch `feat/docker-full-stack`, cut from `main` at `8c02acf`. Update this file in place when a task ends.
+Last checked: 2026-12-31, branch `feat/search-tuning` (not committed), cut from `main` at `f1797ab`. Update this file in place when a task ends.
 
 ## State
 | | `mother` | `sister` |
@@ -11,9 +11,11 @@ Last checked: 2026-12-31, branch `feat/docker-full-stack`, cut from `main` at `8
 | Voice clips | 382 (40 min) | 6,554 (443 min) |
 | Reference clips in `voice_upload/` | 10 | 7 |
 | Hand-written `memories.jsonl` | none | none |
-| Search test on real data | 65 questions | none |
+| Search test on real data | 187 questions in 2 files | none |
 
-- **Mother's search scores (28 Dec):** hybrid Recall@5 0.86, MRR 0.785. **0 of 15 unanswerable questions were rejected.** All 50 answerable questions are Tamil; none are English or mixed.
+- **Mother's search (31 Dec, 93 held-back questions, hybrid):** Tanglish Recall@5 went from 0.16 to 0.88 with the new converter. The relevance cutoffs then reject 7 of 7 off-topic questions, 8 of 12 events that never happened and 1 of 11 small-talk messages, but also hide some right answers: Recall@5 with them is Tamil 0.88, Tanglish 0.76, English 0.46 (without them 0.92, 0.88, 0.62). A search takes about 0.75 s, at most 1.1 s in the sample.
+- **Test files:** `mother_tune_test.jsonl` is for tuning; `mother_heldout_test.jsonl` is only for final checks. The user has not yet confirmed that the `never_happened` events really never happened.
+- **To use the new search in Docker,** rebuild the backend image.
 - **Persona speech habits (31 Dec):** `sister` says "na"; `mother` is stricter and ends replies with `USER_NAME` from `.env`. Checked with a few live replies only; rebuild the backend image to use them.
 - **Chat:** companion mode was merged on 31 Dec and has no evaluation report. The saved chat reports are from 26 Dec, before it.
 - **Chat screen (31 Dec):** the "AI-generated" label was removed from replies; rebuild the frontend image to see it.
@@ -33,7 +35,7 @@ Last checked: 2026-12-31, branch `feat/docker-full-stack`, cut from `main` at `8
 
 ## Plan, in order
 - [ ] **1. Fix the three tests (next step).** Set `VOICE_TTS_COLAB_URL` and the other remote settings to empty in `backend/tests/conftest.py`, so child processes inherit them.
-- [ ] **2. Tune search rejection.** Raise the `RETRIEVAL_MIN_*` scores for `bge_m3` and re-run `app.memory.evaluate`. Target: reject most unanswerable questions while Recall@5 stays near 0.86. Add English and mixed questions.
+- [ ] **2. Finish search tuning.** Done: test set, Tanglish conversion, relevance check. Next: skip memory search for small talk, then time `bge-reranker-v2-m3` on the top 20. A whole search must stay within 2 s; the user types mostly Tanglish. Targets: Recall@5 0.90 Tamil, 0.80 Tanglish and English, 80% of realistic unanswerable questions rejected.
 - [ ] **3. Spot-check the data.** Listen to a random sample for each persona, check speaker and text, and check every reference clip fully.
 - [ ] **4. Test sister and companion mode.** Write `sister_retrieval_test.jsonl` and measure it. Try small talk, real past events, events that never happened, and "are you real?".
 - [ ] **5. Get voice working.** Confirm permission to clone each voice, set up the ngrok domain ([steps](../docs/phase-4-step-by-step.md)), run notebook 03 on Kaggle, update `.env`, and install `faster-whisper` (also add it to `backend/requirements-docker.txt`).

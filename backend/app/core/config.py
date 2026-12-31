@@ -49,6 +49,11 @@ class Settings(BaseSettings):
     retrieval_min_dense_score: float = 0.25
     retrieval_min_sparse_score: float = 0.15
     retrieval_min_hybrid_score: float = 0.0
+    # A search counts as relevant when any result reaches one of these. 0 turns the check off:
+    # the right values depend on the embedding model.
+    retrieval_relevant_dense_score: float = 0.0
+    retrieval_relevant_sparse_score: float = 0.0
+    retrieval_convert_tanglish: bool = True
 
     # Personas (mother, sister): each has its own database, collection, personality, and voice
     personas_config_path: Path = Path("./backend/app/core/personas.yaml")
