@@ -25,6 +25,44 @@ services:
     volumes:
       - qdrant_data:/qdrant/storage
 
+  backend:
+    build: ../backend
+    container_name: mother-ai-backend
+    restart: unless-stopped
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+    env_file: ../.env
+    environment:
+      # Inside Compose the databases are reached by service name, not 127.0.0.1
+      MONGODB_URI: mongodb://mongodb:27017
+      QDRANT_URL: http://qdrant:6333
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ../data:/app/data
+      - ../data/raw:/app/data/raw:ro
+      - ../models:/app/models:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+      start_interval: 2s
+
+  frontend:
+    build: ../frontend
+    container_name: mother-ai-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:4200:80"
+
 volumes:
   mongo_data:
   qdrant_data:

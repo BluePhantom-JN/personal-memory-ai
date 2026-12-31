@@ -37,8 +37,30 @@ mother-ai/
 ├── notebooks/         # Google Colab GPU notebooks
 ├── training/          # Dataset prep, LoRA experiments, eval scripts
 ├── models/            # Local model weights (gitignored)
-└── docker/            # Local MongoDB + Qdrant Compose setup
+└── docker/            # Compose setup: MongoDB, Qdrant, backend, UI
 ```
+
+---
+
+## Start the App (One Command)
+
+With Docker Desktop running and `.env` created (Phase 0, step 2), start MongoDB, Qdrant, the backend, and the UI:
+```powershell
+docker compose -f docker/docker-compose.yml up -d
+```
+Open `http://127.0.0.1:4200`. The first run builds the images, which takes a while. Later runs reuse them.
+
+| When | Run |
+| :--- | :--- |
+| You edited `.env` | the same `up -d` command (it recreates the backend) |
+| You changed code | `docker compose -f docker/docker-compose.yml up -d --build` |
+| Something looks wrong | `docker compose -f docker/docker-compose.yml logs -f backend` |
+| You are done | `docker compose -f docker/docker-compose.yml stop` |
+
+- **Do not use `down -v`:** it deletes the database volumes.
+- **Cloned voice:** start [notebook 03](notebooks/03_tts_voice_evaluation.ipynb) on Kaggle separately. With an ngrok domain its URL stays the same, so `VOICE_TTS_COLAB_URL` is set once ([setup](docs/phase-4-step-by-step.md#4-how-to-connect-gpu-google-colab-or-kaggle)). Text chat works without it.
+- **Servers on this computer** (Ollama, local IndicF5): inside the container `127.0.0.1` is the container itself, so use `http://host.docker.internal:<port>` in `.env`.
+- **Developing with live reload:** start only the databases with `docker compose -f docker/docker-compose.yml up -d mongodb qdrant`, then run the backend and UI by hand as described below. Stop the `backend` and `frontend` containers first, because they use the same ports.
 
 ---
 
@@ -60,7 +82,7 @@ mother-ai/
    ```
 4. **Start MongoDB and Qdrant** (Docker Desktop must be running):
    ```powershell
-   docker compose -f docker/docker-compose.yml up -d
+   docker compose -f docker/docker-compose.yml up -d mongodb qdrant
    ```
 5. **Run FastAPI backend**:
    ```powershell
@@ -160,7 +182,7 @@ Full architecture & specification: [docs/phase-2-memory-rag.md](docs/phase-2-mem
 ### 1. Start MongoDB & Qdrant (Local Only)
 Ensure Docker Desktop is running, then start local `127.0.0.1` services:
 ```powershell
-docker compose -f docker/docker-compose.yml up -d
+docker compose -f docker/docker-compose.yml up -d mongodb qdrant
 ```
 
 ### 2. Load Curated JSONL Datasets into MongoDB + Qdrant
@@ -209,7 +231,7 @@ $env:PYTHONPATH="backend"
 ```
 To rebuild and evaluate against your live local services with `bge_m3` (using the same backend for both indexing and evaluation):
 ```powershell
-docker compose -f docker/docker-compose.yml up -d
+docker compose -f docker/docker-compose.yml up -d mongodb qdrant
 $env:PYTHONPATH="backend"
 .\.venv\Scripts\python.exe -m app.memory.loader --persona mother --embedding-backend bge_m3 --recreate-collection
 .\.venv\Scripts\python.exe -m app.memory.evaluate --dataset data/evaluation/mother_retrieval_test.jsonl --embedding-backend bge_m3 --report-out data/evaluation/mother_retrieval_report.json
@@ -245,7 +267,7 @@ $env:VOICE_CHAT_RESPONDER="phase3"
 ```
 
 ### 2. Start Services & Query Phase 3 Chat Endpoints
-Ensure MongoDB and Qdrant are running (`docker compose -f docker/docker-compose.yml up -d`), then start FastAPI on `127.0.0.1:8000`:
+Ensure MongoDB and Qdrant are running (`docker compose -f docker/docker-compose.yml up -d mongodb qdrant`), then start FastAPI on `127.0.0.1:8000`:
 ```powershell
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --reload --host 127.0.0.1 --port 8000
 ```

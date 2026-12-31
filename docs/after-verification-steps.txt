@@ -76,7 +76,7 @@ PHASE 2 - LOAD INTO MEMORY SEARCH
 
 [ ] 2. Start Docker Desktop, then the databases:
 
-    docker compose -f docker/docker-compose.yml up -d
+    docker compose -f docker/docker-compose.yml up -d mongodb qdrant
 
 [ ] 3. Load mother's data:
 

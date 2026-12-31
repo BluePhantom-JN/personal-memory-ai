@@ -270,7 +270,7 @@ def test_notebook_worker_passes_transcript_and_reports_errors(tmp_path: Path, mo
         "        w.writeframes((data * 32767).astype('<i2').tobytes())\n",
         encoding="utf-8",
     )
-    ns: dict = {"LOAD_GPU_TTS_WEIGHTS": False, "RUNTIME": "local", "CANDIDATE_MODELS": [], "Path": Path, "json": json}
+    ns: dict = {"LOAD_GPU_TTS_WEIGHTS": False, "ENABLE_GPU_HTTP_SERVER": False, "RUNTIME": "local", "CANDIDATE_MODELS": [], "Path": Path, "json": json}
     import os
 
     ns["os"] = os

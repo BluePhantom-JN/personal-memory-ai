@@ -113,7 +113,7 @@ The abstention and citation rules below describe recall mode.
 
 ```powershell
 # 1. Start MongoDB + Qdrant (127.0.0.1 only) and FastAPI backend
-docker compose -f docker/docker-compose.yml up -d
+docker compose -f docker/docker-compose.yml up -d mongodb qdrant
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --reload --host 127.0.0.1 --port 8000
 
 # 2. Send a grounded chat turn and inspect stored sources
