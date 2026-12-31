@@ -49,7 +49,10 @@ VOICE_MAX_SEC = 12.0
 OVERLAP_TOLERANCE_SEC = 0.05
 # Shorter turns are mostly "mm" / "ok" and rarely worth transcribing.
 SPEECH_MIN_SEC = 1.0
-QUEUES = ("voice", "speech", "all")
+# "Main" clips: long voice clips whose ASR draft has a normal amount of text for their length.
+MAIN_MIN_SEC = 5.0
+MAIN_CHARS_PER_SEC = (5.0, 20.0)
+QUEUES = ("main", "voice", "speech", "all")
 
 REVIEW_FIELDS = ("speaker", "text_original", "verified", "rejected")
 
@@ -683,7 +686,16 @@ class ValidatorState:
         duration = _duration(row)
         if queue == "speech":
             return duration >= SPEECH_MIN_SEC and not self._overlaps[idx]
-        return (row.get("speaker") or "") == self.voice_speaker and self._is_voice_length(idx)
+        if (row.get("speaker") or "") != self.voice_speaker or not self._is_voice_length(idx):
+            return False
+        return queue == "voice" or (duration >= MAIN_MIN_SEC and self._has_normal_draft(row))
+
+    @staticmethod
+    def _has_normal_draft(row: dict[str, Any]) -> bool:
+        """Uses the ASR draft, not the reviewed text, so editing a clip never moves it out of the queue."""
+        draft = (row.get("indic_text") or "").strip() or (row.get("whisper_text") or "").strip()
+        low, high = MAIN_CHARS_PER_SEC
+        return low <= len("".join(draft.split())) / _duration(row) <= high
 
     def _is_voice_length(self, idx: int) -> bool:
         return not self._overlaps[idx] and VOICE_MIN_SEC <= _duration(self.rows[idx]) <= VOICE_MAX_SEC
@@ -1149,7 +1161,7 @@ def create_app(
         return state.speaker_queue(status, offset, limit)
 
     @app.get("/api/recordings")
-    def get_recordings(queue: str = Query("voice", pattern="^(voice|speech|all)$")) -> list[dict[str, Any]]:
+    def get_recordings(queue: str = Query("voice", pattern="^(main|voice|speech|all)$")) -> list[dict[str, Any]]:
         return state.recordings(queue)
 
     @app.get("/api/recording")

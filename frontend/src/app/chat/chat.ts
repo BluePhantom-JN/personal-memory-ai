@@ -61,7 +61,7 @@ export class Chat {
     return (
       this.personas().find((p) => p.persona_id === id) ?? {
         persona_id: id,
-        display_name: 'Mother AI',
+        display_name: id,
         subtitle: '',
         primary_speaker: id,
         example_prompts: [],

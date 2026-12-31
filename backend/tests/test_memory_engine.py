@@ -278,6 +278,27 @@ def test_create_embedder_auto_fallback_and_bgem3_lazy_import(monkeypatch):
     assert res.sparse.indices == sorted(set(res.sparse.indices))
 
 
+def test_bge_m3_sends_many_batches_per_call_and_keeps_order():
+    """FlagEmbedding repeats the first batch of each call, so one call per batch doubles the work."""
+    calls: list[tuple[int, int]] = []
+
+    class _FakeModel:
+        def encode(self, texts, batch_size, **kwargs):
+            calls.append((len(texts), batch_size))
+            return {
+                "dense_vecs": [[1.0, float(text)] for text in texts],
+                "lexical_weights": [{} for _ in texts],
+            }
+
+    bge = BGEM3Embedder(dense_dim=2, batch_size=16)
+    bge._model = _FakeModel()
+
+    results = bge.encode_documents([str(i) for i in range(300)])
+
+    assert calls == [(256, 16), (44, 16)]
+    assert [round(r.dense[1] / r.dense[0]) for r in results] == list(range(300))
+
+
 # ---------------------------------------------------------------------------
 # 3. retrieval.py & memory_manager.py
 # ---------------------------------------------------------------------------

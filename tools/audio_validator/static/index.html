@@ -55,7 +55,7 @@ main { flex: 1; min-height: 0; }
 .lane { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); margin-top: 10px; }
 .lane .quote { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pick button[aria-pressed=true] { background: var(--tint); color: var(--accent); }
-.pick button.primary[aria-pressed=true], .who.primary { background: var(--mother-bg); color: var(--mother); }
+.pick button.persona[aria-pressed=true], .who.persona { background: var(--mother-bg); color: var(--mother); }
 .pick button.counterpart[aria-pressed=true], .who.counterpart { background: var(--son-bg); color: var(--son); }
 .playing { border-color: var(--accent); background: var(--tint); }
 
@@ -118,7 +118,7 @@ dialog td { padding: 4px 14px 4px 0; vertical-align: top; }
     <div class="scroll" id="turnsPane"><div class="col">
       <div class="row sticky">
         <div class="seg" id="queue">
-          <button data-v="voice" id="voiceQueue">Voice clips</button><button data-v="speech">All speech over 1s</button><button data-v="all">Everything</button>
+          <button data-v="main" title="Long, clear clips with a normal amount of draft text">Main clips</button><button data-v="voice" id="voiceQueue">Voice clips</button><button data-v="speech">All speech over 1s</button><button data-v="all">Everything</button>
         </div>
         <span class="grow"></span>
         <button id="swapRec" title="Swap the two speakers for this whole recording">Swap speakers in this recording</button>
@@ -155,9 +155,11 @@ dialog td { padding: 4px 14px 4px 0; vertical-align: top; }
 const $ = id => document.getElementById(id);
 const audio = $('audio');
 const GOAL_MIN = 30, PAGE = 10;
-const prefs = Object.assign({ step: 'speakers', queue: 'voice', autoplay: true, speed: 1 },
-  JSON.parse(localStorage.getItem('validator2') || '{}'));
-const savePrefs = () => localStorage.setItem('validator2', JSON.stringify(prefs));
+// Settings saved before the Main clips queue existed are kept, except the queue.
+const prefs = Object.assign({ step: 'speakers', autoplay: true, speed: 1 },
+  JSON.parse(localStorage.getItem('validator2') || '{}'), { queue: 'main' },
+  JSON.parse(localStorage.getItem('validator3') || '{}'));
+const savePrefs = () => localStorage.setItem('validator3', JSON.stringify(prefs));
 
 let overview = null;
 // Speakers step
@@ -411,7 +413,7 @@ function renderTurns() {
   scrollActive('#turns .active');
 }
 // The first two speakers are the persona and you; they get the two colours.
-const tone = name => ['primary', 'counterpart'][overview.speakers.indexOf(name)] || '';
+const tone = name => ['persona', 'counterpart'][overview.speakers.indexOf(name)] || '';
 const whoTag = s => el('span', { class: 'who ' + tone(s.speaker) }, s.speaker ? title(s.speaker) : 'Unnamed');
 function turn(s) {
   const state = s.rejected ? 'Unusable' : s.verified ? '✓' : s.overlapping ? 'Overlap' : '';
