@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Literal, Mapping, Sequence
 
 from pydantic import BaseModel, ConfigDict, Field
 import yaml
@@ -35,6 +35,11 @@ class StyleConfig(BaseModel):
     preserve_original_quotes: bool = True
     avoid_robotic_literal_translation: bool = True
     baseline_note: str = ""
+    # "recall" reports what was said, with citations; "companion" talks to the user in the
+    # persona's own way of speaking and keeps the citations in `sources` only.
+    conversation_mode: Literal["recall", "companion"] = "recall"
+    speaks_as: str = ""  # companion mode: whose voice, and to whom
+    temperature: float | None = None  # companion mode: overrides LLM_TEMPERATURE
 
 
 class MemoryRulesConfig(BaseModel):

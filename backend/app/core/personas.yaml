@@ -18,11 +18,11 @@ personas:
     voice_reference_dir: data/curated/mother/voice_upload
     example_prompts:
       - language: en
-        text: What advice did Amma give me?
+        text: Amma, I had a long day today.
       - language: ta
-        text: அம்மா உடம்பு பத்தி என்ன சொன்னாங்க?
+        text: அம்மா, இன்னைக்கு ரொம்ப களைப்பா இருக்கு
       - language: ta-en
-        text: Amma வேலை பத்தி என்ன advice சொன்னாங்க?
+        text: அம்மா, office-ல ரொம்ப tension-ஆ இருக்கு
 
   sister:
     display_name: Sister
@@ -37,8 +37,8 @@ personas:
     voice_reference_dir: data/curated/sister/voice_upload
     example_prompts:
       - language: en
-        text: What plans did my sister and I talk about?
+        text: Hey, I'm so bored today.
       - language: ta
-        text: சகோதரி வேலை பத்தி என்ன சொன்னாங்க?
+        text: என்ன பண்ற? எனக்கு தூக்கமே வரல
       - language: ta-en
-        text: Sister weekend plan பத்தி என்ன சொன்னாங்க?
+        text: Weekend-க்கு என்ன பண்ணலாம்?
