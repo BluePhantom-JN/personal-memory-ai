@@ -16,7 +16,11 @@ from app.intelligence.personality import (
     resolve_response_language,
 )
 from app.intelligence.prompt_builder import build_prompt
-from app.intelligence.response_validator import strip_citations, validate_response
+from app.intelligence.response_validator import (
+    strip_citations,
+    validate_companion_response,
+    validate_response,
+)
 from app.memory.memory_manager import MemoryManager
 from app.schemas.chat import (
     ChatHistoryRecord,
@@ -167,6 +171,18 @@ class ChatService:
                 limit=10
             )
 
+        # Companion mode talks as the persona. The offline fallback can only quote evidence, and
+        # no-RAG requests are Experiment 1, so both keep the recall behaviour.
+        companion = (
+            self.personality.style.conversation_mode == "companion"
+            and request.use_rag
+            and self.llm_client.provider_name != "local_fallback"
+        )
+        best_match = max(
+            (r.confidence for r in retrieved_results if r.memory_type != MemoryType.GENERATED),
+            default=0.0,
+        )
+
         # 5. Build 4-block grounded prompt
         prompt = build_prompt(
             request.message,
@@ -177,13 +193,15 @@ class ChatService:
             observations=observations,
             use_rag=request.use_rag,
             max_history_turns=self.max_history_turns,
+            companion=companion,
+            memories_relevant=best_match >= self.min_retrieval_confidence,
         )
 
         # 6. Call pluggable LLM provider
-        # Note: when no memory qualifies, response_validator abstains whatever the LLM says,
+        # Note: in recall mode, when no memory qualifies, response_validator abstains whatever the LLM says,
         # so skip the call (cost, latency, and hallucination risk).
         top_confidence = max((item.confidence for item in prompt.eligible_results), default=0.0)
-        if request.use_rag and (
+        if request.use_rag and not companion and (
             not prompt.eligible_results or top_confidence < self.min_retrieval_confidence
         ):
             raw_reply = ""
@@ -194,7 +212,11 @@ class ChatService:
             generation = self.llm_client.generate(
                 prompt.messages,
                 language=detected_language,
-                temperature=self.temperature,
+                temperature=(
+                    self.personality.style.temperature
+                    if companion and self.personality.style.temperature is not None
+                    else self.temperature
+                ),
                 max_tokens=self.max_tokens,
                 context_hint={"use_rag": request.use_rag},
             )
@@ -204,14 +226,25 @@ class ChatService:
             latency_ms = generation.latency_ms
 
         # 7. Validate grounding, citations, abstention, and AI-disclosure safeguards
-        validated = validate_response(
-            raw_reply,
-            language=detected_language,
-            personality=self.personality,
-            retrieved_results=retrieved_results,
-            use_rag=request.use_rag,
-            min_retrieval_confidence=self.min_retrieval_confidence,
-        )
+        if companion:
+            validated = validate_companion_response(
+                raw_reply,
+                language=detected_language,
+                personality=self.personality,
+                # Weak matches only showed the model how the persona talks; they prove nothing
+                retrieved_results=(
+                    retrieved_results if best_match >= self.min_retrieval_confidence else []
+                ),
+            )
+        else:
+            validated = validate_response(
+                raw_reply,
+                language=detected_language,
+                personality=self.personality,
+                retrieved_results=retrieved_results,
+                use_rag=request.use_rag,
+                min_retrieval_confidence=self.min_retrieval_confidence,
+            )
 
         # 8. Persist turn in MongoDB `chat_history` ALWAYS marked memory_type='generated'
         record = ChatHistoryRecord(

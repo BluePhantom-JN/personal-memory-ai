@@ -96,10 +96,10 @@
           }
         } @empty {
           <section class="empty">
-            <h2>Ask about something you talked about</h2>
+            <h2>Talk with {{ persona().display_name }}</h2>
             <p>
-              Answers come from your recorded calls and messages. Each one shows the words it was
-              based on.
+              This is an AI that talks the way your recorded calls and messages sound. When it uses
+              a memory, you can open the original words.
             </p>
             <ul>
               @for (example of persona().example_prompts; track example.text) {
@@ -113,7 +113,7 @@
           </section>
         }
         @if (conversation.waiting()) {
-          <p class="waiting">Searching your memories…</p>
+          <p class="waiting">Thinking…</p>
         }
       </div>
     </div>

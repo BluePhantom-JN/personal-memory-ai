@@ -42,7 +42,25 @@ flowchart TB
 | [chat.py](../backend/app/schemas/chat.py) | Pydantic v2 contracts: `ChatRequest`, `ChatResponse`, `ChatSource`, `ChatSourcesResponse`, and `ChatHistoryRecord`. |
 | [chat.py router](../backend/app/api/v1/chat.py) | FastAPI endpoints `POST /api/v1/chat` and `GET /api/v1/chat/{chat_id}/sources`. |
 
+### Conversation Modes
+
+`style.conversation_mode` in a personality file decides how replies sound:
+
+| Mode | Used by | Behaviour |
+| :--- | :--- | :--- |
+| `companion` | `personas/mother.yaml`, `personas/sister.yaml` | Talks to the user in the persona's own spoken style, in first person. Small talk needs no memory. Citations are removed from the text; only memories the model cited are returned in `sources`. |
+| `recall` | `personality.yaml` (default, evaluation) | Reports what was said, with inline citations, and abstains when nothing matches. |
+
+- `style.speaks_as` says whose voice it is and to whom; `style.temperature` overrides `LLM_TEMPERATURE` in companion mode.
+- `local_fallback` and `use_rag=false` always use recall behaviour.
+- Companion replies carry the flag `companion_mode`, plus `no_memory_used` and `grounded: false` when no memory was cited.
+- Weak matches (below `CHAT_MIN_RETRIEVAL_CONFIDENCE`) only show the model how the persona talks and are never returned as sources.
+- Identity questions, human/mother claims, and the AI-generated label work the same in both modes. The prompt also forbids inventing memories, but that part depends on the LLM, so check `sources` when a fact matters.
+
 ### Validation Behavior
+
+The abstention and citation rules below describe recall mode.
+
 
 - **Identity questions** ("Who are you?", "Are you my mother?", "நீ மனிதனா?") are answered first, without history, retrieval, or an LLM call. Ordinary questions that merely start alike ("Who are you going with?", "நீங்க airport-க்கு போனீங்களா?") go through RAG.
 - **LLM skipped:** when no retrieved memory reaches `CHAT_MIN_RETRIEVAL_CONFIDENCE`, the reply is the abstention message and no LLM call is made.
