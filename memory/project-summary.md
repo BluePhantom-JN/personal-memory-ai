@@ -46,7 +46,7 @@ Main `.env` settings (template: [.env.example](../.env.example); all defaults: [
 | `LLM_PROVIDER`, `LLM_MODEL` | `openai_compatible`, `gemini-3.5-flash-lite` | Hosted: chat text and matching transcript parts leave the computer |
 | `VOICE_CHAT_RESPONDER` | `phase3` | The default `placeholder` ignores memories |
 | `VOICE_TTS_COLAB_URL` | set | Fixed with an ngrok domain (`NGROK_DOMAIN` in notebook 03); a `cloudflared` address changes every run |
-| `RETRIEVAL_RELEVANT_DENSE_SCORE`, `RETRIEVAL_RELEVANT_SPARSE_SCORE` | 0.54, 0.27 | Decide if a search found real evidence; tuned for `bge_m3` on mother only |
+| `RETRIEVAL_RELEVANT_DENSE_SCORE`, `RETRIEVAL_RELEVANT_SPARSE_SCORE` | 0.54, 0.27 | Decide if a search found real evidence; tuned for `bge_m3` on mother, checked on sister |
 
 ## Options
 | Choice | Options | Recommendation |

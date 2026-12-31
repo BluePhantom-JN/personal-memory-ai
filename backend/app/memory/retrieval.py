@@ -210,10 +210,12 @@ class HybridRetriever:
             self.query_converter(normalized_query) if self.query_converter else (None, False)
         )
         search_query = converted_query or normalized_query
-        q_emb = self.embedder.encode_query(search_query)
-        query_embeddings = [q_emb]
         if converted_query and keep_original and normalized_mode == "hybrid":
-            query_embeddings.append(self.embedder.encode_query(normalized_query))
+            # One call for both: BGE-M3 has a fixed cost per call
+            query_embeddings = self.embedder.encode_documents([search_query, normalized_query])
+        else:
+            query_embeddings = [self.embedder.encode_query(search_query)]
+        q_emb = query_embeddings[0]
 
         raw_hits = self.qdrant.search(
             dense_vector=q_emb.dense,

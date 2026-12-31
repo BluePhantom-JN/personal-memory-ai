@@ -74,8 +74,8 @@ def test_typed_tanglish_messages_stay_searchable():
     typed = "naalaiku mazhai varuma paaru"
     manager = _manager([*TURNS, "சரி", "ஆமா", "இல்ல", typed], convert_tanglish=True)
     seen = []
-    encode = manager.embedder.encode_query
-    manager.embedder.encode_query = lambda text: seen.append(text) or encode(text)
+    encode = manager.embedder.encode_documents
+    manager.embedder.encode_documents = lambda texts: seen.extend(texts) or encode(texts)
     response = manager.search_memories("mazhai varuma")
     assert seen == [response.converted_query, "mazhai varuma"]
     assert any(typed in result.text for result in response.results)

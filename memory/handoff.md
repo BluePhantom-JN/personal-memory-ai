@@ -1,6 +1,6 @@
 # Handoff: Current State and Next Step
 
-Last checked: 2026-12-31, branch `feat/search-tuning` (not committed), cut from `main` at `f1797ab`. Update this file in place when a task ends.
+Last checked: 2026-12-31, branch `feat/search-tuning` (commit `c605850`; the later sister speed-up and notes are not committed), cut from `main` at `f1797ab`. Update this file in place when a task ends.
 
 ## State
 | | `mother` | `sister` |
@@ -11,10 +11,12 @@ Last checked: 2026-12-31, branch `feat/search-tuning` (not committed), cut from 
 | Voice clips | 382 (40 min) | 6,554 (443 min) |
 | Reference clips in `voice_upload/` | 10 | 7 |
 | Hand-written `memories.jsonl` | none | none |
-| Search test on real data | 187 questions in 2 files | none |
+| Search test on real data | 187 questions in 2 files | 177 questions in 2 files |
 
 - **Mother's search (31 Dec, 93 held-back questions, hybrid):** Tanglish Recall@5 went from 0.16 to 0.88 with the new converter. The relevance cutoffs then reject 7 of 7 off-topic questions, 8 of 12 events that never happened and 1 of 11 small-talk messages, but also hide some right answers: Recall@5 with them is Tamil 0.88, Tanglish 0.76, English 0.46 (without them 0.92, 0.88, 0.62). A search takes about 0.75 s, at most 1.1 s in the sample.
-- **Test files:** `mother_tune_test.jsonl` is for tuning; `mother_heldout_test.jsonl` is only for final checks. The user has not yet confirmed that the `never_happened` events really never happened.
+- **Sister's search (31 Dec, 88 held-back questions, hybrid):** Tanglish questions about calls went from Recall@5 0.07 to 0.79; WhatsApp from 0.95 to 0.80, because both versions are searched. With the cutoffs: Tamil 1.0, Tanglish calls 0.71, WhatsApp 0.80, English 0.29; 4 of 8 false events, 6 of 7 off-topic and 0 of 11 small-talk messages rejected. Groups are small (8-20 questions). WhatsApp questions were made by a script from the messages' own words, so they are easier than real ones.
+- **Speed for sister:** a full Tanglish search takes 0.92 s (median of 10); the slowest took 2.4 s, over the 2 s limit.
+- **Test files (both personas):** `<persona>_tune_test.jsonl` is for tuning; `<persona>_heldout_test.jsonl` is only for final checks. The user has not yet confirmed that the `never_happened` events really never happened.
 - **To use the new search in Docker,** rebuild the backend image.
 - **Persona speech habits (31 Dec):** `sister` says "na"; `mother` is stricter and ends replies with `USER_NAME` from `.env`. Checked with a few live replies only; rebuild the backend image to use them.
 - **Chat:** companion mode was merged on 31 Dec and has no evaluation report. The saved chat reports are from 26 Dec, before it.
@@ -37,7 +39,7 @@ Last checked: 2026-12-31, branch `feat/search-tuning` (not committed), cut from 
 - [ ] **1. Fix the three tests (next step).** Set `VOICE_TTS_COLAB_URL` and the other remote settings to empty in `backend/tests/conftest.py`, so child processes inherit them.
 - [ ] **2. Finish search tuning.** Done: test set, Tanglish conversion, relevance check. Next: skip memory search for small talk, then time `bge-reranker-v2-m3` on the top 20. A whole search must stay within 2 s; the user types mostly Tanglish. Targets: Recall@5 0.90 Tamil, 0.80 Tanglish and English, 80% of realistic unanswerable questions rejected.
 - [ ] **3. Spot-check the data.** Listen to a random sample for each persona, check speaker and text, and check every reference clip fully.
-- [ ] **4. Test sister and companion mode.** Write `sister_retrieval_test.jsonl` and measure it. Try small talk, real past events, events that never happened, and "are you real?".
+- [ ] **4. Test sister and companion mode.** Her search test exists (see State). Try small talk, real past events, events that never happened, and "are you real?".
 - [ ] **5. Get voice working.** Confirm permission to clone each voice, set up the ngrok domain ([steps](../docs/phase-4-step-by-step.md)), run notebook 03 on Kaggle, update `.env`, and install `faster-whisper` (also add it to `backend/requirements-docker.txt`).
 - [ ] **6. Add `session_id` to `/chat/voice`.**
 - [ ] **7. Build the Memory Archive screen.** Its search endpoint exists; check that it supports the planned filters.
