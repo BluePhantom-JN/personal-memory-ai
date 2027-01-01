@@ -120,12 +120,13 @@ Choose any of these 4 ways to supply it (without modifying your original file):
 
 4. **Default reference clip in `.env` (used automatically whenever a request omits a clip):**
    ```ini
-   VOICE_DEFAULT_REFERENCE_AUDIO=data/intermediate/mother_sample.wav
+   VOICE_REFERENCE_CLIPS={"mother":"mother_ref_01","sister":"sister_ref_02"}
    ```
+   These are clip names in each persona's `voice_upload/` folder ([details](personas.md#choose-the-reference-clip)). The older `VOICE_DEFAULT_REFERENCE_AUDIO` takes a path and applies to `mother` only. The command-line tools read only the older setting or `--ref`.
 
 > **Reference transcript:** `IndicF5` needs the exact words spoken in the clip. Save them as a `.txt` file with the same name next to the clip, or pass `--ref-text` (CLI) or `reference_text` (API). Uploaded clips always need `reference_text`.
 
-> **Precedence order:** uploaded `reference_audio` > `reference_audio_path` > `VOICE_DEFAULT_REFERENCE_AUDIO` (`mother` only) > the persona's first `<speaker>_ref_*.wav` > no-reference fallback. Without a clip, `sister` is refused on cloning backends ([personas.md](personas.md)).
+> **Precedence order:** uploaded `reference_audio` > `reference_audio_path` > `VOICE_REFERENCE_CLIPS` > `VOICE_DEFAULT_REFERENCE_AUDIO` (`mother` only) > the persona's first `<speaker>_ref_*.wav` > no-reference fallback. Without a clip, `sister` is refused on cloning backends ([personas.md](personas.md)).
 
 ---
 

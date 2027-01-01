@@ -77,6 +77,7 @@ class Settings(BaseSettings):
     voice_tts_timeout_seconds: float = 60.0
     voice_max_upload_bytes: int = 26214400  # 25 MB
     voice_default_reference_audio: Path | None = None
+    voice_reference_clips: dict[str, str] = {}  # persona_id -> clip name in its voice_reference_dir
     voice_chat_responder: str = "placeholder"  # "placeholder" | "phase3"
 
     # LLM & personality engine (Phase 3)

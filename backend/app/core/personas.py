@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from functools import lru_cache
 from pathlib import Path
+import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -87,6 +88,16 @@ class PersonaConfig(BaseModel):
             return None
         return min(self.voice_reference_dir.glob(f"{self.primary_speaker}_ref_*.wav"), default=None)
 
+    def named_reference_clip(self, name: str) -> Path:
+        """The path of a chosen clip, which must be one of this persona's own."""
+        stem = name.strip().removesuffix(".wav")
+        if not re.fullmatch(rf"{re.escape(self.primary_speaker)}_ref_[\w-]+", stem):
+            raise ValueError(
+                f"VOICE_REFERENCE_CLIPS for '{self.persona_id}' must be a clip name like "
+                f"'{self.primary_speaker}_ref_01', not {name!r}."
+            )
+        return self.voice_reference_dir / f"{stem}.wav"
+
 
 class PersonaRegistry:
     """Validated personas, looked up by id."""
@@ -148,8 +159,17 @@ def settings_for_persona(settings: Settings, persona: PersonaConfig) -> Settings
                         f"{field} of '{other.persona_id}'."
                     )
 
-    reference = persona.reference_clip()
-    if persona.persona_id == DEFAULT_PERSONA_ID and settings.voice_default_reference_audio:
+    registry = get_persona_registry(settings)
+    chosen_clips = {
+        registry.get(persona_id).persona_id: name
+        for persona_id, name in settings.voice_reference_clips.items()
+    }
+    if persona.persona_id in chosen_clips:
+        # A missing file is not replaced by another clip: the voice endpoints report it.
+        reference = persona.named_reference_clip(chosen_clips[persona.persona_id])
+    elif persona.persona_id == DEFAULT_PERSONA_ID and settings.voice_default_reference_audio:
         reference = settings.voice_default_reference_audio
+    else:
+        reference = persona.reference_clip()
     scoped["voice_default_reference_audio"] = reference
     return settings.model_copy(update=scoped)

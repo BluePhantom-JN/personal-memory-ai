@@ -24,16 +24,23 @@ Last checked: 2026-12-31, branch `feat/search-tuning`, cut from `main` at `f1797
 - **One-command start:** Compose now runs MongoDB, Qdrant, backend and UI. Checked on 31 Dec: health, UI, personas and memory search (first search about 27 s while `bge-m3` loads). A Gemini chat message was not tested.
 - **Public link for testing:** the Compose `share` profile puts a password page and a Cloudflare quick tunnel in front of the UI ([README](../README.md)). It was opened on 31 Dec; stop `tunnel` and `share` when testing ends.
 - **Notebook 03** uses ngrok by default, with an optional fixed `NGROK_DOMAIN`. The setting was checked against the ngrok agent, but no live tunnel was run.
-- **Tests:** frontend 36 of 36 pass. Backend 211 of 214 pass; see problem 1.
+- **Tests:** frontend 36 of 36 pass. Backend 233 of 233 pass (1 Jan 2027) with `VOICE_TTS_COLAB_URL` set to empty; see problem 1.
+- **Reference clip per persona (1 Jan 2027):** `VOICE_REFERENCE_CLIPS` in `.env` picks each persona's clip ([personas.md](../docs/personas.md)). In use in Docker; live cloning worked on 1 Jan for `mother`.
+- **Mother's reference clips (1 Jan 2027):** replaced with 10 picked by audio measurements, not by ear; the user still has to choose the best. Old set: `data/archive/mother_refs_before_20270101/`. Samples: `data/intermediate/voice_compare/mother_20270101/`. Running `dataset_exporter --overwrite` for mother replaces the new set, because it picks by length only.
+- **Stack document (1 Jan 2027):** [Mother AI stack internals](../reports/Mother%20AI%20stack%20internals.md) explains MongoDB, Qdrant, BGE-M3, STT and TTS from the code. Research notes are in `research_notes/`. Neither folder is committed yet.
 
 ## Known problems
 1. **Three backend tests fail while `VOICE_TTS_COLAB_URL` in `.env` is a dead address.** They start command-line tools that read the real `.env`; `conftest.py` only shields code in the test process. They pass with the setting empty. Affected: `test_progress_bars.py` (1), `test_voice_engine.py` (2).
-2. **The voice address is dead**, so cloned voice fails until the notebook runs again and `.env` is updated.
+2. **Cloned voice depends on a notebook started by hand.** The user reported it working on 1 Jan 2027. When Kaggle stops, voice fails until the notebook runs again.
 3. **"Verified" probably does not mean checked by ear.** Sister's three files went from 0 to about 90,000 verified after the 28 Dec backup; mother's went from 122 to 16,475 the same day. Treat the text as mostly unchecked ASR output.
 4. **Microphone chat does not work yet:** `faster-whisper` is not installed, in `.venv` or in the backend image.
 5. `POST /chat/voice` takes no `session_id`, so voice turns are not part of the typed chat.
 6. No endpoint serves the original call audio, so sources cannot be played.
 7. [after-verification-steps.txt](../docs/after-verification-steps.txt) has useful commands, but its "Where things stand" section is out of date.
+8. **Companion mode sends unrelated transcript turns to the hosted LLM.** Weak matches stay in the prompt as style examples even when `relevant=false` (`chat_service.py:183-185`).
+9. **The remote voice server has no authentication,** and a failed call shows its address in the UI.
+10. **A microphone test is not harmless:** with `phase3`, the placeholder sentence is searched, sent to the LLM and saved in `chat_history`.
+11. **Text over 512 tokens is cut off before embedding,** because `embeddings.py` passes no `max_length`. How many chunks this affects is not measured.
 
 ## Plan, in order
 - [ ] **1. Fix the three tests (next step).** Set `VOICE_TTS_COLAB_URL` and the other remote settings to empty in `backend/tests/conftest.py`, so child processes inherit them.

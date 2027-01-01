@@ -178,6 +178,46 @@ def test_legacy_env_settings_change_only_the_mother(tmp_path: Path):
         settings_for_persona(clash, registry.get("mother"))
 
 
+def test_reference_clip_is_chosen_per_persona(settings: Settings, monkeypatch, tmp_path: Path):
+    monkeypatch.setenv(
+        "VOICE_REFERENCE_CLIPS", '{"mother": "mother_ref_04", "Sister": "sister_ref_05.wav"}'
+    )
+    chosen = Settings().voice_reference_clips
+    cfg = settings.model_copy(
+        update={
+            "voice_reference_clips": chosen,
+            "voice_default_reference_audio": tmp_path / "old.wav",
+        }
+    )
+    registry = get_persona_registry(cfg)
+    for persona_id, clip in (("mother", "mother_ref_04.wav"), ("sister", "sister_ref_05.wav")):
+        persona = registry.get(persona_id)
+        persona.voice_reference_dir.mkdir(parents=True)
+        # The chosen clip wins over the first one, even while its file is missing.
+        (persona.voice_reference_dir / f"{persona_id}_ref_01.wav").write_bytes(_wav())
+        scoped = settings_for_persona(cfg, persona)
+        assert scoped.voice_default_reference_audio == persona.voice_reference_dir / clip
+
+    # A persona without an entry keeps its earlier default.
+    only_mother = cfg.model_copy(update={"voice_reference_clips": {"mother": "mother_ref_04"}})
+    sister = settings_for_persona(only_mother, registry.get("sister"))
+    assert sister.voice_default_reference_audio.name == "sister_ref_01.wav"
+
+
+@pytest.mark.parametrize("name", ["mother_ref_01", "../sister_ref_01", "sister_ref_../x", ""])
+def test_reference_clip_must_be_the_personas_own(settings: Settings, name: str):
+    cfg = settings.model_copy(update={"voice_reference_clips": {"sister": name}})
+    with pytest.raises(ValueError, match="VOICE_REFERENCE_CLIPS"):
+        settings_for_persona(cfg, get_persona_registry(cfg).get("sister"))
+
+
+def test_missing_chosen_clip_is_reported(client, settings, monkeypatch):
+    cfg = settings.model_copy(update={"voice_reference_clips": {"sister": "sister_ref_99"}})
+    monkeypatch.setattr(deps, "get_settings", lambda: cfg)
+    response = client.post(f"{API}/voice/synthesize", json={"text": "hi", "persona_id": "sister"})
+    assert response.status_code == 400 and "sister_ref_99" in response.json()["detail"]
+
+
 # --- Memory and chat isolation ----------------------------------------------------------------
 
 
