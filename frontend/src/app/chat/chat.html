@@ -1,175 +1,223 @@
-<header class="bar">
-  <p class="subtitle">{{ persona().subtitle }}</p>
-  @if (personas().length > 1) {
-    <div class="switch" role="group" aria-label="Whose memories">
-      @for (option of personas(); track option.persona_id) {
-        <button
-          type="button"
-          [attr.aria-pressed]="option.persona_id === persona().persona_id"
-          (click)="switchPersona(option.persona_id)"
-        >
-          {{ option.display_name }}
-        </button>
-      }
-    </div>
-  }
-  <button
-    type="button"
-    (click)="newConversation()"
-    [disabled]="conversation.messages().length === 0"
-  >
-    New conversation
-  </button>
-</header>
-
-@if (offline()) {
-  <p class="offline" role="status">{{ offline() }}</p>
+@if (personas().length > 1) {
+  <app-contact-list
+    [personas]="personas()"
+    [selected]="persona().persona_id"
+    (picked)="switchPersona($event)"
+  />
 }
 
-<div class="body" [class.with-panel]="openSources()">
-  <main>
-    <div class="log" #log tabindex="-1">
-      <div class="column" role="log" aria-label="Conversation">
-        @for (message of conversation.messages(); track message.id) {
-          @if (message.role === 'user') {
-            <article class="user">
-              <h2 class="hidden">You</h2>
-              <p class="bubble">
-                @if (message.text) {
-                  {{ message.text }}
-                } @else {
-                  <em>Voice message</em>
-                }
-              </p>
-              @if (message.error) {
-                <p class="error" role="alert">{{ message.error }}</p>
-                @if (!message.voice) {
-                  <button type="button" (click)="retry(message)" [disabled]="busy()">
-                    Try again
-                  </button>
-                }
-              }
-            </article>
-          } @else {
-            <article class="reply">
-              <h2 class="hidden">{{ persona().display_name }}</h2>
-              <!-- Spaces are kept inside .words, so this must stay on one line. -->
-              <!-- prettier-ignore -->
-              <p class="words">@for (part of message.parts; track $index) {@if ('text' in part) {{{ part.text }}} @else {<button type="button" class="cite" [attr.aria-label]="'Source ' + (part.source + 1)" (click)="showSources(message, part.source, $event)">{{ part.source + 1 }}</button>}}</p>
-              @if (message.placeholder) {
-                <p class="note">
-                  Voice chat is not connected to your memories. Set VOICE_CHAT_RESPONDER=phase3 in
-                  .env and restart the backend.
-                </p>
-              }
-              <div class="actions">
-                <button
-                  type="button"
-                  (click)="togglePlay(message)"
-                  [disabled]="preparing() === message.id"
-                >
-                  @if (preparing() === message.id) {
-                    Preparing audio…
-                  } @else if (playing() === message.id) {
-                    Stop
-                  } @else {
-                    Listen
-                  }
-                </button>
-                @if (message.sources.length) {
-                  <button type="button" (click)="showSources(message, null, $event)">
-                    View {{ message.sources.length }}
-                    {{ message.sources.length === 1 ? 'source' : 'sources' }}
-                  </button>
-                } @else {
-                  <span class="none">
-                    {{
-                      message.abstained ? 'No matching memory found' : 'No sources for this reply'
-                    }}
-                  </span>
-                }
-              </div>
-              @if (message.audioIsTestTone) {
-                <p class="note">This audio is a test tone, because no voice model is connected.</p>
-              }
-            </article>
-          }
-        } @empty {
-          <section class="empty">
-            <h2>Talk with {{ persona().display_name }}</h2>
-            <p>
-              This is an AI that talks the way your recorded calls and messages sound. When it uses
-              a memory, you can open the original words.
-            </p>
-            <ul>
-              @for (example of persona().example_prompts; track example.text) {
-                <li>
-                  <button type="button" (click)="useExample(example.text)">
-                    {{ example.text }}
-                  </button>
-                </li>
-              }
-            </ul>
-          </section>
-        }
-        @if (conversation.waiting()) {
-          <p class="waiting">Thinking…</p>
-        }
-      </div>
+<section class="chat">
+  <header class="bar">
+    <span class="avatar" [class.alt]="personaIndex() % 2" aria-hidden="true">{{
+      persona().display_name.charAt(0)
+    }}</span>
+    <div class="who">
+      <h2>{{ persona().display_name }}</h2>
+      <p class="subtitle">{{ conversation.waiting() ? 'typing…' : persona().subtitle }}</p>
     </div>
+    <button
+      type="button"
+      class="quiet"
+      (click)="newConversation()"
+      [disabled]="conversation.messages().length === 0"
+    >
+      <app-icon name="compose" />
+      <span class="label">New conversation</span>
+    </button>
+  </header>
 
-    <form class="composer" (submit)="$event.preventDefault(); send()">
-      <div class="column">
-        @if (notice()) {
-          <p class="error" role="alert">{{ notice() }}</p>
-        }
-        @if (recorder.recording()) {
-          <div class="recording">
-            <span class="dot" aria-hidden="true"></span>
-            <span class="grow"
-              >Recording <span class="time">{{ clock(recorder.seconds()) }}</span></span
-            >
-            <button type="button" (click)="recorder.cancel()">Discard</button>
-            <button type="button" class="primary" (click)="sendRecording()">Send recording</button>
-          </div>
-        }
-        <div class="entry" [hidden]="recorder.recording()">
-          <textarea
-            #input
-            rows="1"
-            maxlength="4000"
-            aria-label="Message"
-            placeholder="Type in Tamil, English or both"
-            [value]="draft()"
-            (input)="draft.set(input.value)"
-            (keydown.enter)="onEnter($event)"
-          ></textarea>
-          <div class="controls">
-            <label>
-              Language
-              <select #lang [value]="language()" (change)="language.set($any(lang.value))">
-                <option value="auto">Detect</option>
+  @if (offline()) {
+    <p class="offline" role="status">{{ offline() }}</p>
+  }
+
+  <div class="body" [class.with-panel]="openSources()">
+    <main>
+      <div class="log" #log tabindex="-1">
+        <div class="column" role="log" aria-label="Conversation">
+          @for (row of rows(); track row.message.id) {
+            @let message = row.message;
+            @if (row.day) {
+              <p class="day">{{ row.day }}</p>
+            }
+            @if (message.role === 'user') {
+              <article class="user" [class.first]="row.first">
+                <h3 class="hidden">You</h3>
+                <div class="bubble">
+                  <p class="said">
+                    @if (message.text) {
+                      {{ message.text }}
+                    } @else {
+                      <em>Voice message</em>
+                    }
+                  </p>
+                  @if (message.at) {
+                    <time>{{ timeLabel(message.at) }}</time>
+                  }
+                </div>
+                @if (message.error) {
+                  <p class="error" role="alert">{{ message.error }}</p>
+                  @if (!message.voice) {
+                    <button type="button" (click)="retry(message)" [disabled]="busy()">
+                      Try again
+                    </button>
+                  }
+                }
+              </article>
+            } @else {
+              <article class="reply" [class.first]="row.first">
+                <h3 class="hidden">{{ persona().display_name }}</h3>
+                <div class="bubble">
+                  <!-- Spaces are kept inside .words, so this must stay on one line. -->
+                  <!-- prettier-ignore -->
+                  <p class="words">@for (part of message.parts; track $index) {@if ('text' in part) {{{ part.text }}} @else {<button type="button" class="cite" [attr.aria-label]="'Source ' + (part.source + 1)" (click)="showSources(message, part.source, $event)">{{ part.source + 1 }}</button>}}</p>
+                  @if (message.abstained && !message.sources.length) {
+                    <p class="none">No matching memory found</p>
+                  }
+                  <div class="actions">
+                    <button
+                      type="button"
+                      class="quiet"
+                      (click)="togglePlay(message)"
+                      [disabled]="preparing() === message.id"
+                    >
+                      <app-icon [name]="playing() === message.id ? 'stop' : 'play'" />
+                      @if (preparing() === message.id) {
+                        Preparing audio…
+                      } @else if (playing() === message.id) {
+                        Stop
+                      } @else {
+                        Listen
+                      }
+                    </button>
+                    @if (message.sources.length) {
+                      <button
+                        type="button"
+                        class="quiet"
+                        (click)="showSources(message, null, $event)"
+                      >
+                        <app-icon name="quote" />
+                        View {{ message.sources.length }}
+                        {{ message.sources.length === 1 ? 'source' : 'sources' }}
+                      </button>
+                    }
+                    @if (message.at) {
+                      <time>{{ timeLabel(message.at) }}</time>
+                    }
+                  </div>
+                </div>
+                @if (message.placeholder) {
+                  <p class="note">
+                    Voice chat is not connected to your memories. Set VOICE_CHAT_RESPONDER=phase3 in
+                    .env and restart the backend.
+                  </p>
+                }
+                @if (message.audioIsTestTone) {
+                  <p class="note">
+                    This audio is a test tone, because no voice model is connected.
+                  </p>
+                }
+              </article>
+            }
+          } @empty {
+            <section class="empty">
+              <span class="avatar" [class.alt]="personaIndex() % 2" aria-hidden="true">{{
+                persona().display_name.charAt(0)
+              }}</span>
+              <h3>Talk with {{ persona().display_name }}</h3>
+              <p>
+                This is an AI that talks the way your recorded calls and messages sound. When it
+                uses a memory, you can open the original words.
+              </p>
+              <ul>
+                @for (example of persona().example_prompts; track example.text) {
+                  <li>
+                    <button type="button" (click)="useExample(example.text)">
+                      {{ example.text }}
+                    </button>
+                  </li>
+                }
+              </ul>
+            </section>
+          }
+          @if (conversation.waiting()) {
+            <p class="waiting bubble">
+              <span class="hidden">{{ persona().display_name }} is typing</span>
+              <i></i><i></i><i></i>
+            </p>
+          }
+        </div>
+      </div>
+
+      <form class="composer" (submit)="$event.preventDefault(); send()">
+        <div class="column">
+          @if (notice()) {
+            <p class="error" role="alert">{{ notice() }}</p>
+          }
+          @if (recorder.recording()) {
+            <div class="recording">
+              <span class="dot" aria-hidden="true"></span>
+              <span class="grow"
+                >Recording <span class="time">{{ clock(recorder.seconds()) }}</span></span
+              >
+              <button type="button" (click)="recorder.cancel()">Discard</button>
+              <button type="button" class="primary" (click)="sendRecording()">
+                Send recording
+              </button>
+            </div>
+          }
+          <div class="entry" [hidden]="recorder.recording()">
+            <div class="field">
+              <textarea
+                #input
+                rows="1"
+                maxlength="4000"
+                aria-label="Message"
+                placeholder="Type a message"
+                [value]="draft()"
+                (input)="draft.set(input.value)"
+                (keydown.enter)="onEnter($event)"
+              ></textarea>
+              <select
+                #lang
+                aria-label="Language"
+                title="Language of your message"
+                [value]="language()"
+                (change)="language.set($any(lang.value))"
+              >
+                <option value="auto">Auto</option>
                 <option value="ta">தமிழ்</option>
                 <option value="en">English</option>
                 <option value="ta-en">Mixed</option>
               </select>
-            </label>
-            <span class="grow"></span>
-            <button type="button" (click)="startRecording()" [disabled]="busy()">Speak</button>
-            <button type="submit" class="primary" [disabled]="!canSend()">Send</button>
+            </div>
+            @if (draft().trim()) {
+              <button type="submit" class="primary round" title="Send" [disabled]="!canSend()">
+                <app-icon name="send" /><span class="hidden">Send</span>
+              </button>
+            } @else {
+              <button
+                type="button"
+                class="primary round"
+                title="Record a voice message"
+                (click)="startRecording()"
+                [disabled]="busy()"
+              >
+                <app-icon name="mic" /><span class="hidden">Speak</span>
+              </button>
+            }
           </div>
         </div>
-      </div>
-    </form>
-  </main>
+      </form>
+    </main>
 
-  @if (openSources(); as sources) {
-    <app-source-panel
-      [sources]="sources"
-      [personaId]="persona().persona_id"
-      [primarySpeaker]="persona().primary_speaker"
-      [selected]="open()!.source"
-      (closed)="closeSources()"
-    />
-  }
-</div>
+    @if (openSources(); as sources) {
+      <app-source-panel
+        [sources]="sources"
+        [personaId]="persona().persona_id"
+        [primarySpeaker]="persona().primary_speaker"
+        [selected]="open()!.source"
+        (closed)="closeSources()"
+      />
+    }
+  </div>
+</section>

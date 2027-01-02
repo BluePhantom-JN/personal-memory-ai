@@ -412,3 +412,19 @@ def test_companion_prompt_lists_each_personas_own_speech_habits():
     # Without a name, the habit that needs it is dropped and no placeholder leaks
     unnamed = system_block("mother", "")
     assert "his name" not in unnamed and "{user_name" not in unnamed
+
+
+def test_weak_search_is_style_only_in_companion_and_abstains_in_recall(manager, monkeypatch):
+    monkeypatch.setattr(manager.retriever, "relevant_dense_score", 1e6)
+    monkeypatch.setattr(manager.retriever, "relevant_sparse_score", 1e6)
+
+    companion = _companion_service(manager, "Did you eat, kanna?")
+    result = _companion_reply(companion)
+    assert result.sources == [] and not result.grounded
+
+    llm = _FakeLLM("unused")
+    recall = ChatService(manager, llm).chat(
+        ChatRequest(message="When is the clinic checkup?"), persist=False
+    )
+    assert recall.abstained and recall.sources == []
+    assert llm.calls == 0

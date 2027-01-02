@@ -1,0 +1,115 @@
+:host {
+  position: relative;
+  display: block;
+  overflow-y: auto;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+
+h2 {
+  margin: 0;
+  padding: 18px 16px 10px;
+  font-size: 20px;
+  line-height: 1.3;
+}
+
+ul {
+  margin: 0;
+  padding: 0 8px;
+  list-style: none;
+}
+
+.contact {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  gap: 0 12px;
+  align-items: center;
+  width: 100%;
+  margin-bottom: 2px;
+  padding: 10px;
+  border-color: transparent;
+  border-radius: 10px;
+  text-align: left;
+
+  &:hover {
+    background: var(--bg);
+  }
+
+  &[aria-pressed='true'] {
+    background: var(--tint);
+  }
+}
+
+.avatar {
+  grid-row: span 2;
+}
+
+.name {
+  font-weight: 600;
+}
+
+.when,
+.preview {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  &.typing {
+    color: var(--accent);
+  }
+}
+
+.unread {
+  justify-self: end;
+  min-width: 20px;
+  padding: 0 6px;
+  background: var(--accent);
+  border-radius: 10px;
+  color: var(--on-accent);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+}
+
+// On a phone the contacts become a row above the chat.
+@media (max-width: 760px) {
+  :host {
+    flex: none;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  h2,
+  .when,
+  .preview {
+    display: none;
+  }
+
+  ul {
+    display: flex;
+    gap: 6px;
+    padding: 6px 12px;
+    overflow-x: auto;
+  }
+
+  .contact {
+    grid-template-columns: 32px auto auto;
+    gap: 8px;
+    margin: 0;
+    padding: 4px 12px 4px 4px;
+    border-radius: 20px;
+  }
+
+  .avatar {
+    grid-row: auto;
+    width: 32px;
+    height: 32px;
+    font-size: 14px;
+  }
+}

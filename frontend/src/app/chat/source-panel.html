@@ -1,6 +1,8 @@
 <header>
   <h2>Sources</h2>
-  <button type="button" (click)="closed.emit()">Close</button>
+  <button type="button" class="quiet" title="Close" (click)="closed.emit()">
+    <app-icon name="close" /><span class="hidden">Close</span>
+  </button>
 </header>
 <p class="intro">The recorded words this reply was based on.</p>
 <ol>

@@ -120,6 +120,9 @@ class HybridRetriever:
         min_sparse_score: float = 0.15,
         min_hybrid_score: float = 0.0,
         prefetch_limit: int = 20,
+        relevant_dense_score: float = 0.0,
+        relevant_sparse_score: float = 0.0,
+        query_converter: Callable[[str], tuple[str | None, bool]] | None = None,
     ) -> None:
         self.mongo = mongo
         self.qdrant = qdrant
@@ -129,6 +132,9 @@ class HybridRetriever:
         self.min_sparse_score = min_sparse_score
         self.min_hybrid_score = min_hybrid_score
         self.prefetch_limit = prefetch_limit
+        self.relevant_dense_score = relevant_dense_score
+        self.relevant_sparse_score = relevant_sparse_score
+        self.query_converter = query_converter
 
     def _compute_underlying_similarities(
         self,
@@ -200,7 +206,16 @@ class HybridRetriever:
                 results=[],
             )
 
-        q_emb = self.embedder.encode_query(normalized_query)
+        converted_query, keep_original = (
+            self.query_converter(normalized_query) if self.query_converter else (None, False)
+        )
+        search_query = converted_query or normalized_query
+        if converted_query and keep_original and normalized_mode == "hybrid":
+            # One call for both: BGE-M3 has a fixed cost per call
+            query_embeddings = self.embedder.encode_documents([search_query, normalized_query])
+        else:
+            query_embeddings = [self.embedder.encode_query(search_query)]
+        q_emb = query_embeddings[0]
 
         raw_hits = self.qdrant.search(
             dense_vector=q_emb.dense,
@@ -210,13 +225,15 @@ class HybridRetriever:
             filters=parsed_filters,
             prefetch_limit=self.prefetch_limit,
             with_vectors=True,
+            extra_queries=[(e.dense, e.sparse) for e in query_embeddings[1:]],
         )
 
         if self.reranker is not None and raw_hits:
-            raw_hits = list(self.reranker(normalized_query, raw_hits))
+            raw_hits = list(self.reranker(search_query, raw_hits))
 
         # Step 6: Mode-aware relevance & abstention filtering
         surviving: list[tuple[dict[str, Any], MemoryType, float]] = []
+        relevant = False
         for hit in raw_hits:
             payload = hit.get("payload") or {}
             try:
@@ -233,19 +250,29 @@ class HybridRetriever:
                 if score < self.min_dense_score:
                     continue
                 signal = score
+                relevant = relevant or score >= self.relevant_dense_score
             elif normalized_mode in {"sparse", "keyword"}:
                 if score < self.min_sparse_score:
                     continue
                 signal = score
+                relevant = relevant or score >= self.relevant_sparse_score
             else:
                 if score < self.min_hybrid_score:
                     continue
-                dense_sim, sparse_sim = self._compute_underlying_similarities(
-                    q_emb.dense, q_emb.sparse, hit
-                )
+                similarities = [
+                    self._compute_underlying_similarities(e.dense, e.sparse, hit)
+                    for e in query_embeddings
+                ]
+                dense_sim = max(dense for dense, _ in similarities)
+                sparse_sim = max(sparse for _, sparse in similarities)
                 if dense_sim < self.min_dense_score and sparse_sim < self.min_sparse_score:
                     continue
                 signal = max(dense_sim, sparse_sim)
+                relevant = (
+                    relevant
+                    or dense_sim >= self.relevant_dense_score
+                    or sparse_sim >= self.relevant_sparse_score
+                )
 
             surviving.append((hit, mem_type, signal))
 
@@ -257,6 +284,8 @@ class HybridRetriever:
                 mode=normalized_mode,  # type: ignore[arg-type]
                 total=0,
                 results=[],
+                converted_query=converted_query,
+                relevant=False,
             )
 
         # Step 7: Batch-fetch full TurnRecords from MongoDB for chunks & memories
@@ -368,4 +397,6 @@ class HybridRetriever:
             mode=normalized_mode,  # type: ignore[arg-type]
             total=len(results),
             results=results,
+            converted_query=converted_query,
+            relevant=relevant and bool(results),
         )

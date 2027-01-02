@@ -237,7 +237,7 @@ $env:PYTHONPATH="backend"
 .\.venv\Scripts\python.exe -m app.memory.loader --persona mother --embedding-backend bge_m3 --recreate-collection
 .\.venv\Scripts\python.exe -m app.memory.evaluate --dataset data/evaluation/mother_retrieval_test.jsonl --embedding-backend bge_m3 --report-out data/evaluation/mother_retrieval_report.json
 ```
-*(If `bge_m3` returns `0.0` unanswerable abstention with the defaults, tune `RETRIEVAL_MIN_DENSE_SCORE` and `RETRIEVAL_MIN_SPARSE_SCORE` in `.env` for your dataset.)*
+*(If `bge_m3` returns `0.0` unanswerable abstention with the defaults, set `RETRIEVAL_RELEVANT_DENSE_SCORE` and `RETRIEVAL_RELEVANT_SPARSE_SCORE` in `.env` for your dataset.)*
 
 **Expected outputs (gitignored):**
 - `data/evaluation/retrieval_test.jsonl` (60 questions)

@@ -1,8 +1,10 @@
 import { Component, ElementRef, effect, inject, input, output, signal } from '@angular/core';
 
 import { ChatApi, ChatSource, Turn } from '../core/chat-api';
+import { Icon } from '../core/icon';
 
 @Component({
+  imports: [Icon],
   selector: 'app-source-panel',
   templateUrl: './source-panel.html',
   styleUrl: './source-panel.scss',

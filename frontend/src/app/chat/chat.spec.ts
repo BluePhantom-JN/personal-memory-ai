@@ -233,19 +233,23 @@ describe('Chat', () => {
   });
 
   const switchTo = async (name: string) => {
-    button(name).click();
+    [...page.querySelectorAll<HTMLButtonElement>('.contact')]
+      .find((c) => c.querySelector('.name')!.textContent === name)!
+      .click();
     await fixture.whenStable();
   };
+  const openContact = () => page.querySelector('.contact[aria-pressed=true] .name')!.textContent;
+  const log = () => page.querySelector('.log')!.textContent;
 
   it('keeps a separate thread and session for each persona', async () => {
     (await send('Hi Amma')).flush(REPLY);
     await fixture.whenStable();
 
     await switchTo('Sister');
-    expect(page.querySelector('[aria-pressed=true]')!.textContent!.trim()).toBe('Sister');
+    expect(openContact()).toBe('Sister');
     expect(page.querySelector('.subtitle')!.textContent).toBe('Sister subtitle');
     expect(button('Example for Sister')).toBeTruthy();
-    expect(page.textContent).not.toContain('Hi Amma');
+    expect(log()).not.toContain('Hi Amma');
 
     const first = await send('Hi Sister');
     expect(first.request.body.persona_id).toBe('sister');
@@ -254,8 +258,8 @@ describe('Chat', () => {
     await fixture.whenStable();
 
     await switchTo('Amma');
-    expect(page.textContent).toContain('Hi Amma');
-    expect(page.textContent).not.toContain('Hi Sister');
+    expect(log()).toContain('Hi Amma');
+    expect(log()).not.toContain('Hi Sister');
     const next = await send('Again');
     expect(next.request.body.persona_id).toBe('mother');
     expect(next.request.body.session_id).toBe('sess_1');
@@ -336,10 +340,39 @@ describe('Chat', () => {
     button('New conversation').click();
     TestBed.resetTestingModule();
     await create();
-    expect(page.querySelector('[aria-pressed=true]')!.textContent!.trim()).toBe('Sister');
+    expect(openContact()).toBe('Sister');
     expect(page.querySelector('.empty')).toBeTruthy();
     await switchTo('Amma');
-    expect(page.textContent).toContain('Hi Amma');
+    expect(log()).toContain('Hi Amma');
+  });
+
+  it('shows the latest message and unread replies of each contact', async () => {
+    const amma = () => page.querySelector('.contact')!;
+    expect(amma().textContent).toContain('No messages yet');
+    const pending = await send('Slow question');
+    expect(amma().querySelector('.preview')!.textContent).toBe('typing…');
+    await switchTo('Sister');
+    pending.flush(REPLY);
+    await fixture.whenStable();
+    expect(amma().querySelector('.preview')!.textContent).toBe('Prepare well.');
+    expect(amma().querySelector('.unread')!.textContent).toBe('1 unread');
+    await switchTo('Amma');
+    expect(amma().querySelector('.unread')).toBeNull();
+  });
+
+  it('shows the time of each message and one date for the day', async () => {
+    (await send('Hi')).flush(REPLY);
+    await fixture.whenStable();
+    expect(page.querySelectorAll('.bubble time').length).toBe(2);
+    expect([...page.querySelectorAll('.day')].map((d) => d.textContent)).toEqual(['Today']);
+  });
+
+  it('offers the microphone until something is typed', async () => {
+    expect(button('Speak')).toBeTruthy();
+    expect(button('Send')).toBeUndefined();
+    await type('Hi');
+    expect(button('Speak')).toBeUndefined();
+    expect(button('Send')).toBeTruthy();
   });
 });
 

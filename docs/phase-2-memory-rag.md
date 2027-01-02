@@ -43,6 +43,10 @@ Instead of blind 500-token splits:
 - **Sparse/lexical vectors** match exact terms, names, and Tamil words (e.g., `"interview"`, `"வேலை"`, `"தேர்வு"`).
 - Qdrant fuses both rankings (Reciprocal Rank Fusion) for higher precision.
 
+**Tanglish.** The transcripts are in Tamil script, so Tamil typed in Latin letters matched almost nothing. `tanglish.py` replaces each typed word with the closest-sounding Tamil word that occurs in that persona's transcripts, then searches with the converted text. It runs locally, without a model. Words without a match stay as typed, and English sentences are left alone. The response shows the searched text in `converted_query`. If at least 1% of a persona's turns are in Latin letters only (sister's WhatsApp chats), hybrid mode searches the original text too, because the converted text cannot match those. Turn conversion off with `RETRIEVAL_CONVERT_TANGLISH=false`. The word list is built on the first Tanglish search (about 1 s for mother, 3 s for sister), so restart the backend after loading new data.
+
+**Relevance check.** A search is `relevant` when any result reaches `RETRIEVAL_RELEVANT_DENSE_SCORE` or `RETRIEVAL_RELEVANT_SPARSE_SCORE`. Weak results are still returned with `relevant: false`: companion chat uses them only as examples of how the persona talks, and recall chat answers that it found nothing. The code defaults are 0 (off) because the right values depend on the embedding model; `.env.example` has the values for `bge_m3`.
+
 ### 4. Confidence Categories (Enforced in Schema)
 | `memory_type` | Meaning |
 | :--- | :--- |

@@ -30,7 +30,7 @@ class EvalQuestion(BaseModel):
 
     query_id: str
     query: str
-    language: Literal["ta", "en", "ta-en", "unanswerable"]
+    language: Literal["ta", "en", "ta-en", "unanswerable", "never_happened", "smalltalk"]
     answerable: bool = True
     expected_conversation_ids: list[str] = Field(default_factory=list)
     expected_segment_ids: list[str] = Field(default_factory=list)
@@ -950,7 +950,9 @@ def evaluate_retrieval(
                     lang_bucket["answerable_count"] += 1
 
                     first_rank: int | None = None
-                    for rank, res in enumerate(response.results[:top_k], start=1):
+                    for rank, res in enumerate(
+                        response.results[:top_k] if response.relevant else [], start=1
+                    ):
                         if _is_relevant_hit(res, question):
                             first_rank = rank
                             break
@@ -963,7 +965,7 @@ def evaluate_retrieval(
                 else:
                     unanswerable_count += 1
                     lang_bucket["unanswerable_count"] += 1
-                    if len(response.results) == 0:
+                    if not response.relevant:
                         abstained_count += 1
                         lang_bucket["abstained_count"] += 1
 

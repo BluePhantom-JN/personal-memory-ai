@@ -280,6 +280,10 @@ class MemorySearchResponse(BaseModel):
     mode: Literal["hybrid", "dense", "sparse", "keyword"]
     total: int
     results: list[MemorySearchResult] = Field(default_factory=list)
+    # Tamil-script text that was searched when the query was Tanglish
+    converted_query: str | None = None
+    # False when even the best result is too weak to be evidence
+    relevant: bool = True
 
 
 class ConversationSummary(BaseModel):

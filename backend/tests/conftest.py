@@ -25,6 +25,9 @@ def _sandbox_registry() -> Path:
 
 # Set before any test imports app.main, which reads the settings on import.
 os.environ["PERSONAS_CONFIG_PATH"] = str(_sandbox_registry())
+# Child processes read the real .env, whose cutoffs fit bge_m3 and not the test embedder.
+os.environ["RETRIEVAL_RELEVANT_DENSE_SCORE"] = "0"
+os.environ["RETRIEVAL_RELEVANT_SPARSE_SCORE"] = "0"
 
 from app.core.config import Settings  # noqa: E402
 

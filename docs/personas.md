@@ -32,6 +32,17 @@ The app does not start if two personas share a database, collection, or data fol
 | :--- | :--- | :--- |
 | `PERSONAS_CONFIG_PATH` | `./backend/app/core/personas.yaml` | Registry file |
 | `DEFAULT_PERSONA_ID` | `mother` | Persona of requests without a `persona_id` |
+| `VOICE_REFERENCE_CLIPS` | `{}` | Reference clip of each persona, as one line of JSON |
+
+### Choose the reference clip
+
+```ini
+VOICE_REFERENCE_CLIPS={"mother":"mother_ref_01","sister":"sister_ref_02"}
+```
+- Use the clip's name in that persona's `voice_upload/` folder. Its `.txt` file must hold the exact words spoken.
+- Order: this setting, then `VOICE_DEFAULT_REFERENCE_AUDIO` (`mother` only), then the persona's first clip by name.
+- Another persona's clip, a path, or an unknown persona is an error. If the file is missing, voice requests get `400`; no other clip is used instead.
+- Apply a change with `docker compose -f docker/docker-compose.yml up -d backend`, or restart uvicorn. The Kaggle notebook needs no change, because the backend sends the clip with each request.
 
 The older settings `MONGODB_DB_NAME`, `QDRANT_COLLECTION`, `CURATED_DIR`, `VOICE_OUTPUT_DIR`, `PERSONALITY_CONFIG_PATH`, and `VOICE_DEFAULT_REFERENCE_AUDIO` now apply to `mother` only, and only when changed from their defaults.
 

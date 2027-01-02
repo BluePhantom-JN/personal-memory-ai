@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 from enum import Enum
 import threading
-from typing import Any, Mapping, Protocol, Sequence, runtime_checkable
+from typing import Any, Iterable, Mapping, Protocol, Sequence, runtime_checkable
 
 from pydantic import BaseModel
 from pymongo import ASCENDING, MongoClient, ReplaceOne
@@ -104,6 +104,8 @@ class MongoStore(Protocol):
     def get_segments_by_ids(
         self, segment_ids: Sequence[str], verified_only: bool = False
     ) -> list[dict[str, Any]]: ...
+
+    def iter_segment_texts(self) -> Iterable[str]: ...
 
     def list_memories(
         self,
@@ -333,6 +335,11 @@ class PyMongoStore:
             for doc in self.segments.find(query, {"_id": 0})
         }
         return [by_id[sid] for sid in segment_ids if sid in by_id]
+
+    def iter_segment_texts(self) -> Iterable[str]:
+        """Original text of every stored turn."""
+        for doc in self.segments.find({}, {"_id": 0, "text_original": 1}):
+            yield doc.get("text_original") or ""
 
     def list_memories(
         self,
@@ -576,6 +583,10 @@ class InMemoryMongoStore:
                     continue
                 results.append(copy.deepcopy(doc))
             return results
+
+    def iter_segment_texts(self) -> Iterable[str]:
+        with self._lock:
+            return [doc.get("text_original") or "" for doc in self._segments.values()]
 
     def list_memories(
         self,

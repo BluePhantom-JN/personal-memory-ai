@@ -416,7 +416,9 @@ class QdrantVectorStore:
         filters: SearchFilters | Mapping[str, Any] | None = None,
         prefetch_limit: int = 20,
         with_vectors: bool = True,
+        extra_queries: Sequence[tuple[Sequence[float], SparseEmbedding]] = (),
     ) -> list[dict[str, Any]]:
+        """Search one query; hybrid mode also fuses in `extra_queries`, other wordings of it."""
         normalized_mode = mode.strip().lower()
         if normalized_mode == "keyword":
             normalized_mode = "sparse"
@@ -446,21 +448,22 @@ class QdrantVectorStore:
 
             if normalized_mode == "hybrid" and has_sparse and dense_list:
                 limit_each = max(prefetch_limit, top_k)
+                searches: list[tuple[Any, str]] = [
+                    (dense_list, self.dense_vector_name),
+                    (q_sparse, self.sparse_vector_name),
+                ]
+                for extra_dense, extra_sparse in extra_queries:
+                    searches.append(([float(x) for x in extra_dense], self.dense_vector_name))
+                    extra = _to_qdrant_sparse(extra_sparse)
+                    if extra is not None and extra.indices:
+                        searches.append((extra, self.sparse_vector_name))
                 response = self.client.query_points(
                     collection_name=self.collection_name,
                     prefetch=[
                         models.Prefetch(
-                            query=dense_list,
-                            using=self.dense_vector_name,
-                            filter=q_filter,
-                            limit=limit_each,
-                        ),
-                        models.Prefetch(
-                            query=q_sparse,
-                            using=self.sparse_vector_name,
-                            filter=q_filter,
-                            limit=limit_each,
-                        ),
+                            query=vector, using=name, filter=q_filter, limit=limit_each
+                        )
+                        for vector, name in searches
                     ],
                     query=models.FusionQuery(fusion=models.Fusion.RRF),
                     limit=top_k,
